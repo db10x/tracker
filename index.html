@@ -887,8 +887,20 @@
             .transactions-panel { min-height: 0; }
             .transaction-toolbar { align-items: flex-start; }
             .transaction-filters { width: 100%; }
-            .transaction-filter { flex: 1 1 0; min-width: 0; }
-            .transaction-filter select { flex: 1; width: auto; max-width: none; min-width: 0; }
+            .transaction-filter {
+                flex: 1 1 0;
+                min-width: 0;
+                flex-direction: column;
+                align-items: stretch;
+                gap: 3px;
+                white-space: normal;
+            }
+            .transaction-filter select {
+                flex: 0 0 auto;
+                width: 100%;
+                max-width: none;
+                min-width: 0;
+            }
         }
 
         @media (max-width: 1100px) {
@@ -1172,6 +1184,12 @@
                                     <option value="">Tutti i titoli</option>
                                 </select>
                             </label>
+                            <label class="transaction-filter" for="transaction-broker-filter">
+                                Intermediario
+                                <select id="transaction-broker-filter" aria-label="Filtra transazioni per intermediario">
+                                    <option value="">Tutti gli intermediari</option>
+                                </select>
+                            </label>
                         </div>
                     </div>
                     <div class="table-scroll">
@@ -1184,13 +1202,14 @@
                                     <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-transaction-sort="quantity" aria-sort="none">Quantità<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
                                     <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-transaction-sort="unit_price" aria-sort="none">Prezzo<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
                                     <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-transaction-sort="gross_amount" aria-sort="none">Controvalore<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
-                                    <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-transaction-sort="charges" aria-sort="none">Commissioni<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                    <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-transaction-sort="fees" aria-sort="none">Commissioni<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                    <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-transaction-sort="taxes" aria-sort="none">Tasse<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
                                     <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-transaction-sort="net_cash_amount" aria-sort="none">Flusso<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
                                     <th scope="col"><button class="table-sort-button" type="button" data-transaction-sort="broker" aria-sort="none">Intermediario<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
                                 </tr>
                             </thead>
                             <tbody id="transaction-rows">
-                                <tr><td class="table-empty" colspan="9">Seleziona un portafoglio per caricare le transazioni.</td></tr>
+                                <tr><td class="table-empty" colspan="10">Seleziona un portafoglio per caricare le transazioni.</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -2274,8 +2293,10 @@
             };
             const typeFilter = document.getElementById('transaction-type-filter');
             const tickerFilter = document.getElementById('transaction-ticker-filter');
+            const brokerFilter = document.getElementById('transaction-broker-filter');
             const selectedType = typeFilter.value;
             const selectedTicker = tickerFilter.value;
+            const selectedBroker = brokerFilter.value;
             const populateFilter = (select, options, defaultLabel, selectedValue) => {
                 select.replaceChildren();
                 const defaultOption = document.createElement('option');
@@ -2303,9 +2324,27 @@
                 .map(ticker => [ticker, ticker]);
             populateFilter(tickerFilter, tickers, 'Tutti i titoli', selectedTicker);
 
+            const brokersById = new Map(brokers.map(broker => [String(broker.id), broker.name]));
+            const transactionBrokers = [...new Set(
+                transactions.map(transaction => String(transaction.broker_id))
+            )]
+                .filter(brokerId => brokersById.has(brokerId))
+                .sort((left, right) => compareSortValues(
+                    brokersById.get(left),
+                    brokersById.get(right)
+                ))
+                .map(brokerId => [brokerId, brokersById.get(brokerId)]);
+            populateFilter(
+                brokerFilter,
+                transactionBrokers,
+                'Tutti gli intermediari',
+                selectedBroker
+            );
+
             const filteredTransactions = transactions.filter(transaction =>
                 (!typeFilter.value || transaction.transaction_type === typeFilter.value)
                 && (!tickerFilter.value || transaction.ticker === tickerFilter.value)
+                && (!brokerFilter.value || String(transaction.broker_id) === brokerFilter.value)
             );
             const orderedTransactions = [...filteredTransactions].sort((left, right) => {
                 const getValue = transaction => {
@@ -2314,12 +2353,9 @@
                         return typeLabels[transaction.transaction_type] || transaction.transaction_type;
                     }
                     if (transactionSort.key === 'ticker') return transaction.ticker || '';
-                    if (transactionSort.key === 'charges') {
-                        return Number(transaction.fees || 0) + Number(transaction.taxes || 0);
-                    }
                     const value = transaction[transactionSort.key];
                     return value === null || value === undefined ? null
-                        : ['quantity', 'unit_price', 'gross_amount', 'net_cash_amount'].includes(transactionSort.key)
+                        : ['quantity', 'unit_price', 'gross_amount', 'fees', 'taxes', 'net_cash_amount'].includes(transactionSort.key)
                             ? Number(value)
                             : value;
                 };
@@ -2335,7 +2371,7 @@
                     ? 'Nessuna transazione registrata per questo portafoglio.'
                     : 'Nessuna transazione corrisponde ai filtri selezionati.';
                 const cell = createTableCell(message, 'table-empty');
-                cell.colSpan = 9;
+                cell.colSpan = 10;
                 row.appendChild(cell);
                 transactionRows.appendChild(row);
             } else {
@@ -2358,7 +2394,8 @@
 
                     const fees = Number(transaction.fees || 0);
                     const taxes = Number(transaction.taxes || 0);
-                    const charges = Number.isFinite(fees + taxes) ? `${numberFormat.format(fees + taxes)} €` : '—';
+                    const feesValue = Number.isFinite(fees) ? `${numberFormat.format(fees)} €` : '—';
+                    const taxesValue = Number.isFinite(taxes) ? `${numberFormat.format(taxes)} €` : '—';
                     const date = new Date(`${transaction.transaction_date}T00:00:00`);
                     row.append(
                         createTableCell(Number.isNaN(date.getTime()) ? transaction.transaction_date : date.toLocaleDateString('it-IT')),
@@ -2367,7 +2404,8 @@
                         createTableCell(transaction.quantity == null ? '—' : quantityFormat.format(Number(transaction.quantity)), 'numeric-cell'),
                         createTableCell(transaction.unit_price == null ? '—' : `${numberFormat.format(Number(transaction.unit_price))} €`, 'numeric-cell'),
                         createTableCell(`${numberFormat.format(Number(transaction.gross_amount))} €`, 'numeric-cell'),
-                        createTableCell(charges, 'numeric-cell'),
+                        createTableCell(feesValue, 'numeric-cell'),
+                        createTableCell(taxesValue, 'numeric-cell'),
                         createTableCell(transaction.net_cash_amount == null
                             ? '—'
                             : `${formatSignedCurrency(Number(transaction.net_cash_amount))}`, 'numeric-cell'),
@@ -2790,7 +2828,11 @@
             });
         });
 
-        ['transaction-type-filter', 'transaction-ticker-filter'].forEach(id => {
+        [
+            'transaction-type-filter',
+            'transaction-ticker-filter',
+            'transaction-broker-filter'
+        ].forEach(id => {
             document.getElementById(id).addEventListener('change', () => {
                 const cachedData = transactionDataCache.get(String(activePortfolioId));
                 if (cachedData) renderTransactionData(cachedData);

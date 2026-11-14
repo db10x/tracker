@@ -1,6 +1,5 @@
 import argparse
 import csv
-import importlib
 import os
 import re
 from collections import Counter, defaultdict
@@ -10,6 +9,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from dotenv import load_dotenv
+
+from instruments_db import load_instrument_mappings, load_psycopg2
 
 ROOT = Path(__file__).resolve().parent
 TRANSACTION_SOURCE = "degiro_account_csv"
@@ -44,6 +45,7 @@ class Transaction:
     unit_price: Decimal | None
     gross_amount: Decimal
     fees: Decimal
+    taxes: Decimal
     net_cash_amount: Decimal | None
     import_reference: str
     notes: str
@@ -71,29 +73,6 @@ def parse_euro_amount(value: str) -> Decimal | None:
     if not amount.is_finite():
         raise ValueError(f"Importo non finito: {value!r}")
     return amount
-
-
-def load_tickers(anagrafica_path: Path) -> dict[str, str]:
-    with anagrafica_path.open(encoding="utf-8-sig", newline="") as file:
-        reader = csv.DictReader(file, delimiter=";")
-        if not {"ticker", "isin"}.issubset(reader.fieldnames or ()):
-            raise ValueError(
-                f"{anagrafica_path} deve contenere le colonne 'ticker' e 'isin'."
-            )
-        tickers: dict[str, str] = {}
-        for line_number, row in enumerate(reader, 2):
-            isin = (row["isin"] or "").strip().upper()
-            ticker = (row["ticker"] or "").strip()
-            if not isin or not ticker:
-                continue
-            previous_ticker = tickers.get(isin)
-            if previous_ticker and previous_ticker != ticker:
-                raise ValueError(
-                    f"ISIN duplicato con ticker diversi in {anagrafica_path}, "
-                    f"riga {line_number}: {isin}."
-                )
-            tickers[isin] = ticker
-    return tickers
 
 
 def _column_index(header: list[str], name: str) -> int:
@@ -172,7 +151,8 @@ def _ticker_for_isin(isin: str, tickers: dict[str, str], row_number: int) -> str
     ticker = tickers.get(isin.upper())
     if not ticker:
         raise ValueError(
-            f"ISIN {isin!r} non presente in Anagrafica.csv (riga {row_number})."
+            f"ISIN {isin!r} non presente in public.instruments "
+            f"(riga {row_number})."
         )
     return ticker
 
@@ -192,6 +172,7 @@ def _make_transaction(
     unit_price: Decimal | None,
     gross_amount: Decimal,
     fees: Decimal = MONEY_ZERO,
+    taxes: Decimal = MONEY_ZERO,
     net_cash_amount: Decimal | None,
     order_id: str = "",
     note_prefix: str = "",
@@ -211,6 +192,19 @@ def _make_transaction(
     ]
     if note_prefix:
         details.append(note_prefix)
+    if transaction_type == "FEE":
+        if fees == MONEY_ZERO:
+            fees = abs(gross_amount)
+        gross_amount = MONEY_ZERO
+    elif transaction_type == "TAX":
+        if taxes == MONEY_ZERO:
+            taxes = abs(gross_amount)
+        gross_amount = MONEY_ZERO
+    elif transaction_type == "TRANSFER_OUT":
+        gross_amount = MONEY_ZERO
+        fees = MONEY_ZERO
+        taxes = MONEY_ZERO
+        net_cash_amount = None
     return Transaction(
         transaction_date=transaction_date,
         transaction_type=transaction_type,
@@ -219,6 +213,7 @@ def _make_transaction(
         unit_price=unit_price,
         gross_amount=gross_amount,
         fees=fees,
+        taxes=taxes,
         net_cash_amount=net_cash_amount,
         import_reference=reference,
         notes=" | ".join(details),
@@ -227,9 +222,8 @@ def _make_transaction(
 
 
 def build_import_plan(
-    statement_path: Path, anagrafica_path: Path
+    statement_path: Path, tickers: dict[str, str]
 ) -> tuple[list[Transaction], int, list[UnsupportedRow]]:
-    tickers = load_tickers(anagrafica_path)
     rows = read_statement(statement_path)
     buys_by_order: dict[str, list[tuple[StatementRow, Decimal, Decimal]]] = defaultdict(
         list
@@ -267,7 +261,18 @@ def build_import_plan(
                 raise ValueError(
                     f"Quantità non valida nel trasferimento alla riga {row.number}."
                 )
-            ticker = _ticker_for_isin(row.isin, tickers, row.number)
+            try:
+                ticker = _ticker_for_isin(row.isin, tickers, row.number)
+            except ValueError as error:
+                unsupported_rows.append(
+                    UnsupportedRow(
+                        number=row.number,
+                        description=f"{description} - {error}",
+                        amount=row.amount,
+                        transaction_date=row.transaction_date,
+                    )
+                )
+                continue
             price_match = UNIT_PRICE_PATTERN.search(description)
             unit_price = (
                 parse_euro_amount(price_match.group(1)) if price_match else None
@@ -312,7 +317,8 @@ def build_import_plan(
                         transaction_date=row.transaction_date,
                     )
                 )
-            skipped_rows += 1
+            if not description or normalized.startswith(ignored_zero_prefixes):
+                skipped_rows += 1
             continue
 
         if normalized.startswith("deposito flatex"):
@@ -354,7 +360,6 @@ def build_import_plan(
                     f"Quantità o prezzo non validi nell'acquisto "
                     f"(riga {row.number})."
                 )
-            ticker = _ticker_for_isin(row.isin, tickers, row.number)
             order_key = row.order_id or f"row-{row.number}"
             buys_by_order[order_key].append((row, quantity, unit_price))
             continue
@@ -386,7 +391,8 @@ def build_import_plan(
                     ticker=None,
                     quantity=None,
                     unit_price=None,
-                    gross_amount=abs(row.amount),
+                    gross_amount=MONEY_ZERO,
+                    fees=abs(row.amount),
                     net_cash_amount=row.amount,
                     note_prefix="Cashback DEGIRO courtesy" if is_cashback else "",
                 )
@@ -401,20 +407,40 @@ def build_import_plan(
                 transaction_date=row.transaction_date,
             )
         )
-        skipped_rows += 1
 
     unmatched_commissions = set(commissions_by_order) - set(buys_by_order)
-    if unmatched_commissions:
-        order_id = sorted(unmatched_commissions)[0]
-        raise ValueError(
-            f"Commissione con ID Ordine {order_id!r} senza acquisto corrispondente."
-        )
+    for order_id in sorted(unmatched_commissions):
+        for row in commissions_by_order[order_id]:
+            unsupported_rows.append(
+                UnsupportedRow(
+                    number=row.number,
+                    description=(
+                        f"{row.description} - nessun acquisto corrispondente "
+                        f"per ID Ordine {order_id!r}"
+                    ),
+                    amount=row.amount,
+                    transaction_date=row.transaction_date,
+                )
+            )
 
     for order_id, purchases in buys_by_order.items():
         purchase_rows = [purchase[0] for purchase in purchases]
-        ticker_values = {
-            _ticker_for_isin(row.isin, tickers, row.number) for row in purchase_rows
-        }
+        try:
+            ticker_values = {
+                _ticker_for_isin(row.isin, tickers, row.number)
+                for row in purchase_rows
+            }
+        except ValueError as error:
+            for row in purchase_rows + commissions_by_order.get(order_id, []):
+                unsupported_rows.append(
+                    UnsupportedRow(
+                        number=row.number,
+                        description=f"{row.description} - {error}",
+                        amount=row.amount,
+                        transaction_date=row.transaction_date,
+                    )
+                )
+            continue
         dates = {row.transaction_date for row in purchase_rows}
         if len(ticker_values) != 1 or len(dates) != 1:
             raise ValueError(
@@ -473,7 +499,7 @@ def _transaction_values(
         transaction.unit_price,
         transaction.gross_amount,
         transaction.fees,
-        MONEY_ZERO,
+        transaction.taxes,
         transaction.net_cash_amount,
         TRANSACTION_SOURCE,
         transaction.notes,
@@ -558,7 +584,7 @@ def _database_record(transaction: Transaction) -> tuple[object, ...]:
         transaction.unit_price,
         transaction.gross_amount,
         transaction.fees,
-        MONEY_ZERO,
+        transaction.taxes,
         transaction.net_cash_amount,
         transaction.notes,
     )
@@ -569,16 +595,7 @@ def import_transactions(
     portfolio_id: int,
     database_url: str,
 ) -> tuple[int, int]:
-    try:
-        db_driver = importlib.import_module("psycopg2")
-    except ModuleNotFoundError as error:
-        if error.name != "psycopg2":
-            raise
-        raise RuntimeError(
-            "La libreria psycopg2 non è installata. "
-            "Esegui 'python -m pip install -r requirements.txt'."
-        ) from error
-
+    db_driver = load_psycopg2()
     connection = db_driver.connect(database_url)
     try:
         with connection:
@@ -641,12 +658,6 @@ def main() -> int:
         help="CSV dei movimenti (predefinito: import/Degiro Account.csv).",
     )
     parser.add_argument(
-        "--anagrafica",
-        type=Path,
-        default=ROOT / "Anagrafica.csv",
-        help="CSV ISIN/ticker (predefinito: Anagrafica.csv).",
-    )
-    parser.add_argument(
         "--portfolio-id",
         type=int,
         required=True,
@@ -660,13 +671,19 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
+        database_url = _load_database_url()
+        db_driver = load_psycopg2()
+        instruments = load_instrument_mappings(database_url, db_driver)
+        tickers = {
+            isin: ticker for isin, (ticker, _) in instruments.items()
+        }
         transactions, skipped_rows, unsupported_rows = build_import_plan(
-            args.statement, args.anagrafica
+            args.statement, tickers
         )
         if unsupported_rows:
             print(
-                f"ATTENZIONE: {len(unsupported_rows)} righe non riconosciute; "
-                "verranno ignorate."
+                f"ATTENZIONE: {len(unsupported_rows)} righe non classificabili "
+                "o non abbinabili; verranno ignorate."
             )
             for row in unsupported_rows:
                 date_label = (
@@ -682,15 +699,16 @@ def main() -> int:
                     f"{row.description}"
                 )
         else:
-            print("Nessuna riga con tipologia non riconosciuta.")
+            print("Nessuna riga non classificabile o non abbinabile.")
         counts = Counter(transaction.transaction_type for transaction in transactions)
         print(
             f"Movimenti da importare: {len(transactions)} "
             f"({', '.join(f'{kind}={count}' for kind, count in sorted(counts.items()))})"
         )
         print(
-            f"Righe ignorate (cash sweep, variazione zero/vuota "
-            f"o tipologia non riconosciuta): {skipped_rows}"
+            f"Righe ignorate secondo regole definite "
+            f"(cash sweep, cambi di prodotto e variazione zero/vuota): "
+            f"{skipped_rows}"
         )
         if not args.apply:
             print("Anteprima: nessuna scrittura eseguita. Aggiungi --apply per importare.")
@@ -698,7 +716,7 @@ def main() -> int:
         inserted, already_imported = import_transactions(
             transactions,
             args.portfolio_id,
-            _load_database_url(),
+            database_url,
         )
     except (OSError, ValueError, RuntimeError) as error:
         print(f"Errore: {error}")
