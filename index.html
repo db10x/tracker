@@ -17,6 +17,7 @@
         } catch (error) {
             console.error('Impossibile leggere il tema salvato:', error);
         }
+
     </script>
     <style>
         :root {
@@ -465,6 +466,7 @@
         .mode-button:first-child { border-radius: 8px 0 0 8px; }
         .mode-button + .mode-button { margin-left: -1px; border-radius: 0 8px 8px 0; }
         .total-return-button { border-radius: 8px; }
+        .mode-button.purchase-toggle-button { margin-left: 0; border-radius: 8px; }
 
         .mode-button[aria-pressed="true"] {
             position: relative;
@@ -1087,6 +1089,8 @@
                         </div>
                         <button id="chart-mode-total-return" class="mode-button total-return-button" type="button"
                             aria-pressed="false" title="Adegua lo storico ai dividendi ricevuti" disabled>Total return</button>
+                        <button id="toggle-purchase-markers" class="mode-button purchase-toggle-button" type="button"
+                            aria-pressed="true" title="Nascondi gli acquisti sul grafico" disabled>Acquisti</button>
                         <button id="toggle-chart-fullscreen" class="fullscreen-button" type="button"
                             aria-label="Visualizza il grafico a schermo intero" title="Schermo intero" aria-pressed="false">
                             <svg class="fullscreen-enter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
@@ -1267,6 +1271,7 @@
         let selectedRange = 'all';
         let percentageMode = false;
         let totalReturnMode = false;
+        let purchaseMarkersVisible = true;
         let summarySort = { key: 'ticker', direction: 'asc' };
         let typeFilter = '';
         let compartmentFilter = '';
@@ -1904,7 +1909,7 @@
             updateChartCaption();
         }
 
-        function renderChart(records, dividends = []) {
+        function renderChart(records, dividends = [], purchases = []) {
             if (chartInstance) {
                 chartInstance.destroy();
                 chartInstance = null;
@@ -1925,10 +1930,13 @@
 
             const recordedDates = [...new Set(records.map(record => record.date))].sort();
             const dates = [];
+            const dateIndexes = new Map();
             const currentDate = new Date(`${recordedDates[0]}T00:00:00Z`);
             const lastDate = new Date(`${recordedDates[recordedDates.length - 1]}T00:00:00Z`);
             while (currentDate <= lastDate) {
-                dates.push(currentDate.toISOString().slice(0, 10));
+                const date = currentDate.toISOString().slice(0, 10);
+                dateIndexes.set(date, dates.length);
+                dates.push(date);
                 currentDate.setUTCDate(currentDate.getUTCDate() + 1);
             }
             const pricesByTicker = new Map(chartTickers.map(ticker => [ticker, new Map()]));
@@ -1943,6 +1951,18 @@
                     dateIndex: dates.indexOf(dividend.date)
                 }))
                 .filter(dividend => dividend.dateIndex >= 0);
+            const purchaseEvents = purchases
+                .filter(purchase => purchase.transaction_date <= today)
+                .map(purchase => ({
+                    ...purchase,
+                    grossAmount: Number(purchase.gross_amount),
+                    dateIndex: dateIndexes.get(purchase.transaction_date)
+                }))
+                .filter(purchase =>
+                    purchase.dateIndex !== undefined
+                    && Number.isFinite(purchase.grossAmount)
+                    && purchase.grossAmount > 0
+                );
             const datasets = chartTickers.map((ticker, index) => {
                 const data = dates.map(date => pricesByTicker.get(ticker).get(date) ?? null);
                 const summaryIndex = summaries.findIndex(summary => summary.ticker === ticker);
@@ -1972,12 +1992,62 @@
             const datasetIndexesByTicker = new Map(
                 datasets.map((dataset, index) => [dataset.label, index])
             );
+            const nearestValueIndexesByTicker = new Map(datasets.map(dataset => {
+                const previousIndexes = Array(dataset.rawData.length);
+                const nextIndexes = Array(dataset.rawData.length);
+                let nearestIndex = -1;
+                dataset.rawData.forEach((value, index) => {
+                    if (value !== null) nearestIndex = index;
+                    previousIndexes[index] = nearestIndex;
+                });
+                nearestIndex = -1;
+                for (let index = dataset.rawData.length - 1; index >= 0; index--) {
+                    if (dataset.rawData[index] !== null) nearestIndex = index;
+                    nextIndexes[index] = nearestIndex;
+                }
+                return [dataset.label, { previousIndexes, nextIndexes }];
+            }));
+            purchaseEvents.forEach(purchase => {
+                const nearestIndexes = nearestValueIndexesByTicker.get(purchase.ticker);
+                if (!nearestIndexes) {
+                    purchase.valueIndex = -1;
+                    return;
+                }
+                purchase.valueIndex = nearestIndexes.previousIndexes[purchase.dateIndex] >= 0
+                    ? nearestIndexes.previousIndexes[purchase.dateIndex]
+                    : nearestIndexes.nextIndexes[purchase.dateIndex];
+            });
             const markerRadius = 7;
-            let hoveredDividend = null;
-            const hideDividendTooltip = () => {
+            const maxPurchaseAmount = purchaseEvents.reduce(
+                (maximum, purchase) => Math.max(maximum, purchase.grossAmount),
+                0
+            );
+            let hoveredMarker = null;
+            const getPurchasePosition = (chart, purchase) => {
+                const datasetIndex = datasetIndexesByTicker.get(purchase.ticker);
+                if (datasetIndex === undefined) return null;
+                const dataset = chart.data.datasets[datasetIndex];
+                const value = dataset.data[purchase.valueIndex];
+                if (value === null || value === undefined || !Number.isFinite(Number(value))) return null;
+
+                const radius = Math.max(
+                    3,
+                    Math.sqrt(purchase.grossAmount / maxPurchaseAmount) * 13
+                );
+                const x = chart.scales.x.getPixelForValue(purchase.dateIndex);
+                const y = Math.max(
+                    chart.chartArea.top + radius,
+                    Math.min(
+                        chart.chartArea.bottom - radius,
+                        chart.scales.y.getPixelForValue(Number(value))
+                    )
+                );
+                return { x, y, radius };
+            };
+            const hideMarkerTooltip = () => {
                 if (dividendTooltip.hidden) return false;
                 dividendTooltip.hidden = true;
-                hoveredDividend = null;
+                hoveredMarker = null;
                 return true;
             };
             const dividendMarkerPlugin = {
@@ -2006,12 +2076,34 @@
                         ctx.textBaseline = 'middle';
                         ctx.fillText('D', x, y);
                     });
+                    if (purchaseMarkersVisible) {
+                        purchaseEvents.forEach(purchase => {
+                            const datasetIndex = datasetIndexesByTicker.get(purchase.ticker);
+                            if (datasetIndex === undefined || !chart.isDatasetVisible(datasetIndex)
+                                || purchase.dateIndex < scales.x.min
+                                || purchase.dateIndex > scales.x.max) {
+                                return;
+                            }
+                            const position = getPurchasePosition(chart, purchase);
+                            if (!position || position.x < chartArea.left || position.x > chartArea.right) return;
+
+                            ctx.beginPath();
+                            ctx.arc(position.x, position.y, position.radius, 0, Math.PI * 2);
+                            ctx.globalAlpha = .68;
+                            ctx.fillStyle = chart.data.datasets[datasetIndex].borderColor;
+                            ctx.fill();
+                            ctx.globalAlpha = 1;
+                            ctx.lineWidth = 1.5;
+                            ctx.strokeStyle = isDarkTheme() ? '#f8fafc' : '#0f172a';
+                            ctx.stroke();
+                        });
+                    }
                     ctx.restore();
                 },
                 afterEvent: (chart, args) => {
                     const { event } = args;
                     if (event.type === 'mouseout') {
-                        if (hideDividendTooltip()) args.changed = true;
+                        if (hideMarkerTooltip()) args.changed = true;
                         return;
                     }
 
@@ -2019,7 +2111,17 @@
                     let match = null;
                     if (event.x >= chartArea.left && event.x <= chartArea.right
                         && event.y >= chartArea.top && event.y <= chartArea.bottom) {
-                        match = dividendEvents.find(dividend => {
+                        match = purchaseMarkersVisible && purchaseEvents.find(purchase => {
+                            const datasetIndex = datasetIndexesByTicker.get(purchase.ticker);
+                            if (datasetIndex === undefined || !chart.isDatasetVisible(datasetIndex)
+                                || purchase.dateIndex < scales.x.min
+                                || purchase.dateIndex > scales.x.max) {
+                                return false;
+                            }
+                            const position = getPurchasePosition(chart, purchase);
+                            return position
+                                && Math.hypot(event.x - position.x, event.y - position.y) <= position.radius + 5;
+                        }) || dividendEvents.find(dividend => {
                             const datasetIndex = datasetIndexesByTicker.get(dividend.ticker);
                             if (datasetIndex === undefined || !chart.isDatasetVisible(datasetIndex)
                                 || dividend.dateIndex < scales.x.min
@@ -2033,15 +2135,15 @@
                     }
 
                     if (!match) {
-                        if (hideDividendTooltip()) args.changed = true;
+                        if (hideMarkerTooltip()) args.changed = true;
                         return;
                     }
-                    if (hoveredDividend === match) return;
+                    if (hoveredMarker === match) return;
 
-                    hoveredDividend = match;
+                    hoveredMarker = match;
                     const dateLine = document.createElement('span');
                     dateLine.className = 'dividend-tooltip-date';
-                    dateLine.textContent = match.date;
+                    dateLine.textContent = match.transaction_date || match.date;
                     const valueLine = document.createElement('div');
                     valueLine.className = 'dividend-tooltip-value';
                     const colorDot = document.createElement('span');
@@ -2049,7 +2151,9 @@
                     colorDot.style.backgroundColor =
                         chart.data.datasets[datasetIndexesByTicker.get(match.ticker)].borderColor;
                     const amountLine = document.createElement('span');
-                    amountLine.textContent = `${match.ticker}: ${numberFormat.format(match.amount)} €`;
+                    amountLine.textContent = match.transaction_date
+                        ? `${match.ticker}: acquisto ${numberFormat.format(match.grossAmount)} €`
+                        : `${match.ticker}: ${numberFormat.format(match.amount)} €`;
                     valueLine.append(colorDot, amountLine);
                     dividendTooltip.replaceChildren(dateLine, valueLine);
                     dividendTooltip.hidden = false;
@@ -2235,6 +2339,31 @@
 
                 allDividends.push(...data);
                 if (data.length < pageSize) return allDividends;
+                page += 1;
+            }
+        }
+
+        async function fetchPagedPortfolioPurchases(portfolioId, tickers) {
+            const purchases = [];
+            const pageSize = 1000;
+            let page = 0;
+            while (true) {
+                const from = page * pageSize;
+                const { data, error } = await supabaseClient
+                    .from('portfolio_transactions')
+                    .select('ticker, transaction_date, gross_amount')
+                    .eq('portfolio_id', portfolioId)
+                    .eq('transaction_type', 'BUY')
+                    .in('ticker', tickers)
+                    .order('transaction_date', { ascending: true })
+                    .order('id', { ascending: true })
+                    .range(from, from + pageSize - 1);
+                if (error) {
+                    console.error('Errore nel recupero degli acquisti del portafoglio:', error);
+                    return null;
+                }
+                purchases.push(...data);
+                if (data.length < pageSize) return purchases;
                 page += 1;
             }
         }
@@ -2580,7 +2709,7 @@
             portfolioDataCache.set(String(portfolioId), data);
         }
 
-        function renderPortfolioData(portfolioId, { positions, prices, dividends, instruments }) {
+        function renderPortfolioData(portfolioId, { positions, prices, dividends, purchases = [], instruments }) {
             const quantities = new Map(positions.map(position =>
                 [position.ticker, Number(position.quantity)]
             ));
@@ -2626,7 +2755,7 @@
             selectedTickers = new Set();
             const firstTickerWithPrices = summaries.find(summary => Number.isFinite(summary.price));
             if (firstTickerWithPrices) selectedTickers.add(firstTickerWithPrices.ticker);
-            renderChart(records, dividends);
+            renderChart(records, dividends, purchases);
         }
 
         async function handlePortfolioChange(portfolioId) {
@@ -2674,6 +2803,7 @@
                     positions: allPositions,
                     prices: [],
                     dividends: [],
+                    purchases: [],
                     instruments: []
                 };
                 cachePortfolioData(portfolioId, emptyPortfolioData);
@@ -2682,13 +2812,14 @@
             }
 
             const tickers = allPositions.map(position => position.ticker);
-            const [prices, dividends, instrumentsResult] = await Promise.all([
+            const [prices, dividends, instrumentsResult, purchases] = await Promise.all([
                 fetchPagedPrices(tickers),
                 fetchPagedDividends(tickers),
                 supabaseClient
                     .from('instruments')
                     .select('ticker, description, tipo, comparto')
-                    .in('ticker', tickers)
+                    .in('ticker', tickers),
+                fetchPagedPortfolioPurchases(portfolioId, tickers)
             ]);
             if (requestId !== portfolioRequestId) return;
             if (prices === null) {
@@ -2713,14 +2844,18 @@
                 document.getElementById('portfolio-select').value = activePortfolioId || portfolioId;
                 return;
             }
+            if (purchases === null) {
+                showLoadError('Errore nel caricamento degli acquisti del portafoglio. Verifica i permessi SELECT e la policy RLS per portfolio_transactions.');
+            }
 
             const portfolioData = {
                 positions: allPositions,
                 prices,
                 dividends,
+                purchases: purchases || [],
                 instruments
             };
-            cachePortfolioData(portfolioId, portfolioData);
+            if (purchases !== null) cachePortfolioData(portfolioId, portfolioData);
             renderPortfolioData(portfolioId, portfolioData);
         }
 
@@ -2883,6 +3018,15 @@
                 chartInstance.update('none');
                 updateChartCaption();
             }
+        });
+        document.getElementById('toggle-purchase-markers').addEventListener('click', event => {
+            purchaseMarkersVisible = !purchaseMarkersVisible;
+            event.currentTarget.setAttribute('aria-pressed', String(purchaseMarkersVisible));
+            event.currentTarget.title = purchaseMarkersVisible
+                ? 'Nascondi gli acquisti sul grafico'
+                : 'Mostra gli acquisti sul grafico';
+            document.getElementById('dividend-tooltip').hidden = true;
+            if (chartInstance) chartInstance.draw();
         });
 
         const chartPanel = document.querySelector('.chart-panel');
