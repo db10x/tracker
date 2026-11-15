@@ -1,4 +1,10 @@
 Data,Ora,Data Valore,Prodotto,ISIN,Descrizione,Borsa,Variazioni,,Saldo,,ID Ordine
+04-10-2026,22:10,30-09-2026,,,Flatex Interest Income,,EUR,"0,00",EUR,"2,09",
+22-09-2026,16:21,22-09-2026,,,"Trasferisci dal tuo conto deposito presso flatexDEGIRO Bank: 2.504,95 EUR",,,,EUR,"2,09",
+22-09-2026,16:21,22-09-2026,,,Degiro Cash Sweep Transfer,,EUR,"2504,95",EUR,"2507,04",
+22-09-2026,15:40,22-09-2026,ISHARES MSCI WORLD SMALL CAP UCITS,IE00BF4RFH31,DEGIRO costi di transazione e/o di terze parti,,EUR,"-3,00",EUR,"2,09",447a587e-290c-4ddd-916e-e8eecef5675b
+22-09-2026,15:40,22-09-2026,ISHARES MSCI WORLD SMALL CAP UCITS,IE00BF4RFH31,"Acquisto 275 iShares MSCI World Small Cap UCITS ETF USD (Acc)@9,098 EUR (IE00BF4RFH31)",,EUR,"-2501,95",EUR,"5,09",447a587e-290c-4ddd-916e-e8eecef5675b
+16-09-2026,09:00,16-09-2026,,,Deposito flatex,,EUR,"2500,00",EUR,"2507,04",
 11-08-2026,16:21,11-08-2026,,,"Trasferisci dal tuo conto deposito presso flatexDEGIRO Bank: 1999.49 EUR",,,,EUR,"7.04",
 11-08-2026,16:21,11-08-2026,,,Degiro Cash Sweep Transfer,,EUR,"1999.49",EUR,"2006.53",
 11-08-2026,15:42,11-08-2026,ISHARES MSCI WORLD SMALL CAP UCITS,IE00BF4RFH31,DEGIRO costi di transazione e/o di terze parti,,EUR,"-3.00",EUR,"7.04",02f5a581-6466-46f9-a25a-5b6fc26761c0

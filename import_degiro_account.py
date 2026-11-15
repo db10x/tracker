@@ -11,6 +11,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from instruments_db import load_instrument_mappings, load_psycopg2
+from import_transaction_identity import content_reference
 
 ROOT = Path(__file__).resolve().parent
 TRANSACTION_SOURCE = "degiro_account_csv"
@@ -23,9 +24,6 @@ TRANSFER_PATTERN = re.compile(
     r"^TRASFERIMENTO IN USCITA\b.*?\bVendita\s+([\d.,]+)", re.IGNORECASE
 )
 UNIT_PRICE_PATTERN = re.compile(r"@([\d.,]+)\s*EUR\b", re.IGNORECASE)
-IMPORT_REFERENCE_PATTERN = re.compile(r"^import_ref=(.+?):rows=([\d,]+)\s*\|")
-
-
 @dataclass(frozen=True)
 class StatementRow:
     number: int
@@ -157,14 +155,8 @@ def _ticker_for_isin(isin: str, tickers: dict[str, str], row_number: int) -> str
     return ticker
 
 
-def _import_reference(filename: str, rows: tuple[int, ...]) -> str:
-    row_numbers = ",".join(str(number) for number in sorted(rows))
-    return f"{filename}:rows={row_numbers}"
-
-
 def _make_transaction(
     *,
-    filename: str,
     rows: tuple[StatementRow, ...],
     transaction_type: str,
     ticker: str | None,
@@ -178,7 +170,6 @@ def _make_transaction(
     note_prefix: str = "",
 ) -> Transaction:
     source_rows = tuple(sorted(row.number for row in rows))
-    reference = _import_reference(filename, source_rows)
     descriptions = " / ".join(row.description for row in rows)
     transaction_date = rows[0].transaction_date
     if transaction_date is None:
@@ -186,7 +177,6 @@ def _make_transaction(
             f"Data mancante nei movimenti importati alle righe {source_rows}."
         )
     details = [
-        f"import_ref={reference}",
         *([f"ID Ordine={order_id}"] if order_id else []),
         descriptions,
     ]
@@ -205,6 +195,20 @@ def _make_transaction(
         fees = MONEY_ZERO
         taxes = MONEY_ZERO
         net_cash_amount = None
+    content = (
+        ticker,
+        transaction_type,
+        transaction_date,
+        quantity,
+        unit_price,
+        gross_amount,
+        fees,
+        taxes,
+        net_cash_amount,
+        " | ".join(details),
+    )
+    reference = content_reference(content)
+    details.insert(0, f"import_ref={reference}")
     return Transaction(
         transaction_date=transaction_date,
         transaction_type=transaction_type,
@@ -284,7 +288,6 @@ def build_import_plan(
             gross_amount = quantity * unit_price if unit_price is not None else MONEY_ZERO
             transactions.append(
                 _make_transaction(
-                    filename=statement_path.name,
                     rows=(row,),
                     transaction_type="TRANSFER_OUT",
                     ticker=ticker,
@@ -329,7 +332,6 @@ def build_import_plan(
                 )
             transactions.append(
                 _make_transaction(
-                    filename=statement_path.name,
                     rows=(row,),
                     transaction_type="DEPOSIT",
                     ticker=None,
@@ -385,7 +387,6 @@ def build_import_plan(
             is_cashback = normalized.startswith("degiro courtesy")
             transactions.append(
                 _make_transaction(
-                    filename=statement_path.name,
                     rows=(row,),
                     transaction_type="FEE",
                     ticker=None,
@@ -469,7 +470,6 @@ def build_import_plan(
         all_rows = tuple(purchase_rows + commission_rows)
         transactions.append(
             _make_transaction(
-                filename=statement_path.name,
                 rows=all_rows,
                 transaction_type="BUY",
                 ticker=next(iter(ticker_values)),
@@ -504,15 +504,6 @@ def _transaction_values(
         TRANSACTION_SOURCE,
         transaction.notes,
     )
-
-
-def _reference_from_notes(notes: str | None) -> str | None:
-    if not notes:
-        return None
-    match = IMPORT_REFERENCE_PATTERN.search(notes)
-    if not match:
-        return None
-    return f"{match.group(1)}:rows={match.group(2)}"
 
 
 def _validate_database_targets(
@@ -562,32 +553,7 @@ def _existing_transactions(cursor, portfolio_id: int, broker_id: int):
         """,
         (portfolio_id, broker_id, TRANSACTION_SOURCE),
     )
-    existing = {}
-    for record in cursor.fetchall():
-        reference = _reference_from_notes(record[9])
-        if reference is None:
-            continue
-        if reference in existing:
-            raise ValueError(
-                f"Riferimento di import duplicato già presente nel DB: {reference}."
-            )
-        existing[reference] = record
-    return existing
-
-
-def _database_record(transaction: Transaction) -> tuple[object, ...]:
-    return (
-        transaction.ticker,
-        transaction.transaction_type,
-        transaction.transaction_date,
-        transaction.quantity,
-        transaction.unit_price,
-        transaction.gross_amount,
-        transaction.fees,
-        transaction.taxes,
-        transaction.net_cash_amount,
-        transaction.notes,
-    )
+    return Counter(content_reference(record) for record in cursor.fetchall())
 
 
 def import_transactions(
@@ -607,18 +573,14 @@ def import_transactions(
                 pending = []
                 already_imported = 0
                 for transaction in transactions:
-                    old_record = existing.get(transaction.import_reference)
-                    if old_record is None:
+                    reference = transaction.import_reference
+                    if existing[reference]:
+                        existing[reference] -= 1
+                        already_imported += 1
+                    else:
                         pending.append(
                             _transaction_values(transaction, portfolio_id, broker_id)
                         )
-                    elif tuple(old_record) != _database_record(transaction):
-                        raise ValueError(
-                            "Il riferimento di import esiste già con dati diversi "
-                            f"nel DB: {transaction.import_reference}."
-                        )
-                    else:
-                        already_imported += 1
 
                 if pending:
                     cursor.executemany(

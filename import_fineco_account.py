@@ -11,6 +11,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from instruments_db import load_instrument_mappings, load_psycopg2
+from import_transaction_identity import content_reference
 
 ROOT = Path(__file__).resolve().parent
 TRANSACTION_SOURCE = "fineco_account_xlsx"
@@ -19,7 +20,6 @@ MONEY_ZERO = Decimal("0")
 DATABASE_SCALE = Decimal("0.00000001")
 TAX_OPERATION = "Riten.ETF armoniz.Post 44/2014"
 TRADE_OPERATION = "Compravendita Titoli"
-IMPORT_REFERENCE_PATTERN = re.compile(r"^import_ref=(.+?):rows=([\d,]+)\s*\|")
 TRADE_TITLE_PATTERN = re.compile(
     r"^Compravendita Titoli\s+(.+?)\s+Qta/Val\.nom\.", re.IGNORECASE
 )
@@ -339,14 +339,8 @@ def _trade_title(description: str, row_number: int) -> str:
     return match.group(1).strip()
 
 
-def _import_reference(filename: str, rows: tuple[int, ...]) -> str:
-    row_numbers = ",".join(str(number) for number in sorted(rows))
-    return f"{filename}:rows={row_numbers}"
-
-
 def _make_transaction(
     *,
-    filename: str,
     rows: tuple[StatementRow, ...],
     order_rows: tuple[OrderRow, ...] = (),
     transaction_date: date,
@@ -360,12 +354,7 @@ def _make_transaction(
     net_cash_amount: Decimal | None,
 ) -> Transaction:
     source_rows = tuple(sorted(row.number for row in rows))
-    reference = _import_reference(filename, source_rows)
-    details = [
-        f"import_ref={reference}",
-        f"orders=Fineco Ordini.xlsx:rows="
-        f"{','.join(str(row.number) for row in sorted(order_rows, key=lambda x: x.number))}",
-    ]
+    details: list[str] = []
     descriptions = [
         f"{row.operation_type}: {row.description}".rstrip() for row in rows
     ]
@@ -390,6 +379,20 @@ def _make_transaction(
         fees = MONEY_ZERO
         taxes = MONEY_ZERO
         net_cash_amount = None
+    content = (
+        ticker,
+        transaction_type,
+        transaction_date,
+        quantity,
+        unit_price,
+        gross_amount,
+        fees,
+        taxes,
+        net_cash_amount,
+        " | ".join(details),
+    )
+    reference = content_reference(content)
+    details.insert(0, f"import_ref={reference}")
     return Transaction(
         transaction_date=transaction_date,
         transaction_type=transaction_type,
@@ -425,12 +428,9 @@ def _unsupported(
     )
 
 
-def _candidate_to_transaction(
-    candidate: TradeCandidate, filename: str
-) -> Transaction:
+def _candidate_to_transaction(candidate: TradeCandidate) -> Transaction:
     rows = tuple(candidate.statement_rows + candidate.tax_rows)
     return _make_transaction(
-        filename=filename,
         rows=rows,
         order_rows=tuple(candidate.order_rows),
         transaction_date=candidate.transaction_date,
@@ -518,7 +518,6 @@ def build_import_plan(
                 continue
             transactions.append(
                 _make_transaction(
-                    filename=statement_path.name,
                     rows=(row,),
                     transaction_date=row.operation_date,
                     transaction_type="TAX",
@@ -535,7 +534,6 @@ def build_import_plan(
             transaction_type = "DEPOSIT" if row.amount > MONEY_ZERO else "WITHDRAWAL"
             transactions.append(
                 _make_transaction(
-                    filename=statement_path.name,
                     rows=(row,),
                     transaction_date=row.operation_date,
                     transaction_type=transaction_type,
@@ -710,7 +708,7 @@ def build_import_plan(
             )
 
     transactions.extend(
-        _candidate_to_transaction(candidate, statement_path.name)
+        _candidate_to_transaction(candidate)
         for candidate in trade_candidates
     )
     transactions.sort(key=lambda transaction: transaction.source_rows[0])
@@ -735,20 +733,6 @@ def _transaction_values(
         TRANSACTION_SOURCE,
         transaction.notes,
     )
-
-
-def _reference_from_notes(notes: str | None) -> str | None:
-    if not notes:
-        return None
-    match = IMPORT_REFERENCE_PATTERN.search(notes)
-    if not match:
-        return None
-    return f"{match.group(1)}:rows={match.group(2)}"
-
-
-def _reference_parts(reference: str) -> tuple[str, set[int]]:
-    filename, raw_rows = reference.rsplit(":rows=", 1)
-    return filename, {int(row) for row in raw_rows.split(",")}
 
 
 def _validate_database_targets(
@@ -798,32 +782,7 @@ def _existing_transactions(cursor, portfolio_id: int, broker_id: int):
         """,
         (portfolio_id, broker_id, TRANSACTION_SOURCE),
     )
-    existing = {}
-    for record in cursor.fetchall():
-        reference = _reference_from_notes(record[9])
-        if reference is None:
-            continue
-        if reference in existing:
-            raise ValueError(
-                f"Riferimento di import duplicato già presente nel DB: {reference}."
-            )
-        existing[reference] = record
-    return existing
-
-
-def _database_record(transaction: Transaction) -> tuple[object, ...]:
-    return (
-        transaction.ticker,
-        transaction.transaction_type,
-        transaction.transaction_date,
-        transaction.quantity,
-        transaction.unit_price,
-        transaction.gross_amount,
-        transaction.fees,
-        transaction.taxes,
-        transaction.net_cash_amount,
-        transaction.notes,
-    )
+    return Counter(content_reference(record) for record in cursor.fetchall())
 
 
 def import_transactions(
@@ -843,40 +802,14 @@ def import_transactions(
                 pending = []
                 already_imported = 0
                 for transaction in transactions:
-                    old_record = existing.get(transaction.import_reference)
-                    if old_record is None:
-                        filename, source_rows = _reference_parts(
-                            transaction.import_reference
-                        )
-                        overlapping_references = []
-                        for reference in existing:
-                            existing_filename, existing_rows = _reference_parts(
-                                reference
-                            )
-                            if (
-                                existing_filename == filename
-                                and existing_rows & source_rows
-                            ):
-                                overlapping_references.append(reference)
-                        if overlapping_references:
-                            raise ValueError(
-                                "Le righe sorgenti "
-                                f"{transaction.import_reference} risultano già "
-                                "importate con un raggruppamento diverso "
-                                f"({', '.join(sorted(overlapping_references))}). "
-                                "Verificare e riconciliare i movimenti esistenti "
-                                "prima di ripetere l'importazione."
-                            )
+                    reference = transaction.import_reference
+                    if existing[reference]:
+                        existing[reference] -= 1
+                        already_imported += 1
+                    else:
                         pending.append(
                             _transaction_values(transaction, portfolio_id, broker_id)
                         )
-                    elif tuple(old_record) != _database_record(transaction):
-                        raise ValueError(
-                            "Il riferimento di import esiste già con dati diversi "
-                            f"nel DB: {transaction.import_reference}."
-                        )
-                    else:
-                        already_imported += 1
 
                 if pending:
                     cursor.executemany(
