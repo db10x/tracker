@@ -31,7 +31,9 @@ jobs:
       - name: Prepare dashboard for publication
         run: |
           mkdir _site
-          cp index.html _site/index.html
+          mkdir -p _site/import
+          cp index.html transaction-import.js _site/
+          cp import/import_manuale_web.xlsx _site/import/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

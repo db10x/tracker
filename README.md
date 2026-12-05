@@ -142,7 +142,7 @@ revoke all privileges on public.brokers, public.portfolio_transactions
 
 `portfolio_transactions.id` è una chiave tecnica generata automaticamente per identificare senza ambiguità ogni riga. Tutti gli importi sono in euro; `transaction_date` è l'unica data. `external_id` e `created_at` non sono previsti. `ticker` è obbligatorio per acquisti, vendite, dividendi e trasferimenti; il tipo `DIVIDEND` comprende sia i dividendi azionari sia le cedole obbligazionarie, distinguibili tramite `instruments.tipo`. Il ticker può essere nullo per versamenti/prelievi e per commissioni o imposte riferite all'intero conto. `quantity` e `unit_price` sono obbligatori per acquisti e vendite; per i trasferimenti è obbligatoria solo `quantity`. Tutti i valori presenti di quantità e prezzo unitario devono essere positivi. `gross_amount`, `fees` e `taxes` sono valori non negativi; per i trasferimenti gli importatori impostano questi tre campi a zero, mentre `net_cash_amount` deve essere `NULL` per il vincolo DB e perché non c'è un movimento di liquidità. Per gli altri tipi `net_cash_amount` è obbligatorio e indica il movimento netto effettivo, positivo per un accredito sul conto titoli e negativo per un addebito. Commissioni e imposte sono dettagli già inclusi nell'importo netto, non vanno sommate di nuovo.
 
-Per una singola operazione d'acquisto, vendita o dividendo/cedola, registra in `net_cash_amount` l'importo effettivamente addebitato o accreditato, incluse commissioni e ritenute. Versamenti (`DEPOSIT`) sono accrediti al conto e quindi positivi; prelievi (`WITHDRAWAL`) sono addebiti e quindi negativi. Per trasferire titoli tra due broker dello stesso portafoglio, registra due righe con stessa data, ticker e quantità: `TRANSFER_OUT` sul broker di origine e `TRANSFER_IN` su quello di destinazione. Entrambi hanno `net_cash_amount` nullo e non modificano la liquidità; negli importi `gross_amount`, `fees` e `taxes` sono registrati a zero, mentre quantità e, se disponibile, prezzo unitario identificano i titoli trasferiti. Eventuali commissioni di trasferimento vanno registrate separatamente come `FEE`. I tipi sono in maiuscolo come indicato dal vincolo. `source` descrive la provenienza del dato e non il broker: per esempio `manual` o `statement_import`. La pagina mostra le transazioni solo agli utenti autenticati autorizzati dal proprietario del portafoglio o dal ruolo Admin; non concedere permessi di scrittura al browser.
+Per una singola operazione d'acquisto, vendita o dividendo/cedola, registra in `net_cash_amount` l'importo effettivamente addebitato o accreditato, incluse commissioni e ritenute. Versamenti (`DEPOSIT`) sono accrediti al conto e quindi positivi; prelievi (`WITHDRAWAL`) sono addebiti e quindi negativi. Per trasferire titoli tra due broker dello stesso portafoglio, registra due righe con stessa data, ticker e quantità: `TRANSFER_OUT` sul broker di origine e `TRANSFER_IN` su quello di destinazione. Entrambi hanno `net_cash_amount` nullo e non modificano la liquidità; negli importi `gross_amount`, `fees` e `taxes` sono registrati a zero, mentre quantità e, se disponibile, prezzo unitario identificano i titoli trasferiti. Eventuali commissioni di trasferimento vanno registrate separatamente come `FEE`. I tipi sono in maiuscolo come indicato dal vincolo. `source` descrive la provenienza del dato e non il broker: per esempio `manual` o `statement_import`. La pagina mostra le transazioni solo agli utenti autenticati autorizzati dal proprietario del portafoglio o dal ruolo Admin. L’importazione web concede agli utenti autenticati solo `INSERT` sui campi dati: la policy RLS verifica che il portafoglio sia visibile all’utente; non sono concessi `UPDATE` o `DELETE`.
 
 Per il TIR del portafoglio, i versamenti e i prelievi vanno interpretati dal punto di vista dell'investitore (versamento negativo, prelievo positivo); la valutazione finale deve includere sia i titoli sia la liquidità residua. Acquisti, vendite, dividendi/cedole, commissioni, imposte e trasferimenti tra broker sono movimenti interni al portafoglio e non vanno conteggiati una seconda volta come flussi esterni. `net_cash_amount` consente di ricostruire la liquidità cumulativa dai movimenti registrati.
 
@@ -156,7 +156,13 @@ Nella pagina, il menu consente di scegliere solo un portafoglio: all'avvio viene
 
 `index.html` usa la chiave publishable Supabase, che è pubblica per definizione, e richiede il login email/password con un account creato in **Authentication → Users**. La pagina non offre la registrazione autonoma. Non inserire mai una chiave `service_role` o `DATABASE_URL` nel browser.
 
-Il database usa `portfolios.owner_id` (UUID di `auth.users`) come proprietario; le posizioni e le transazioni ereditano l'accesso dal portafoglio. L'Admin è registrato in `tracker_security.admin_users`; la funzione `tracker_security.is_admin()` è usata dalle policy e la tabella dei ruoli non è leggibile direttamente. Broker, strumenti, prezzi e dividendi sono dati condivisi tra utenti autenticati. `anon` non riceve privilegi sulle tabelle; `authenticated` può inserire prezzi solo per strumenti senza `ticker_yf`, `ticker_eodhd` e `isin_stfi`, e solo nelle colonne `date`, `ticker` e `price`. Il campo `created_at` resta generato dal database.
+Il database usa `portfolios.owner_id` (UUID di `auth.users`) come proprietario; le posizioni e le transazioni ereditano l'accesso dal portafoglio. L'Admin è registrato in `tracker_security.admin_users`; la funzione `tracker_security.is_admin()` è usata dalle policy e la tabella dei ruoli non è leggibile direttamente. Broker, strumenti, prezzi e dividendi sono dati condivisi tra utenti autenticati. `anon` non riceve privilegi sulle tabelle; `authenticated` può inserire prezzi solo per strumenti senza `ticker_yf`, `ticker_eodhd` e `isin_stfi`, e transazioni solo per portafogli visibili tramite la policy RLS dedicata. L'inserimento transazioni è limitato ai campi dati (non `id`) e non concede `UPDATE` o `DELETE`; il campo `created_at` di `prices` resta generato dal database.
+
+### Importazione transazioni dalla pagina web
+
+La pagina **Importa transazioni** è disponibile dopo il login. Il menu portafogli contiene solo quelli visibili all'utente autenticato secondo le policy RLS. Seleziona DEGIRO o Directa per un CSV, Fineco per i due workbook **Movimenti** e **Ordini**, oppure Manuale per il workbook con i fogli `portfolio_transactions` e `Regole_e_Valori`; per il workbook manuale seleziona anche l'intermediario. Puoi scegliere i file o trascinarli nell'area dedicata. Usa il modello dedicato al web [import/import_manuale_web.xlsx](./import/import_manuale_web.xlsx), che non include le colonne `portfolio_id` e `broker_id`.
+
+**Analizza file** valida e interpreta i movimenti, segnala le righe non classificabili, confronta i risultati con le transazioni già presenti e mostra soltanto le nuove righe. Le colonne dell'anteprima sono ordinabili in modo crescente o decrescente. Per l'importazione manuale il portafoglio e l'intermediario sono quelli selezionati nella pagina; il parser del browser legge dal workbook i campi da `ticker` a `notes`. Le segnalazioni sono escluse dall'importazione; controlla la tabella prima di **Conferma importazione**. Non avviene alcuna scrittura prima della conferma. I dati vengono elaborati nel browser e aggiunti con la sessione dell'utente; il database deve avere le policy e i privilegi `INSERT` descritti sopra. Se l'inserimento viene rifiutato, controlla il messaggio Supabase/RLS e applica l'aggiornamento SQL; non inserire `service_role` o `DATABASE_URL` nel browser.
 
 Se `owner_id` non esiste ancora in un database esistente, crea prima gli account Auth e assegna un proprietario a ogni portafoglio prima di renderlo obbligatorio. Esegui una sola volta, sostituendo gli UUID segnaposto in base alla proprietà reale:
 
@@ -242,6 +248,8 @@ revoke all privileges on table
 from public, anon, authenticated;
 revoke all privileges on sequence public.prices_id_seq
     from public, anon, authenticated;
+revoke all privileges on sequence public.portfolio_transactions_id_seq
+    from public, anon, authenticated;
 grant usage on schema public to authenticated;
 
 alter table public.brokers enable row level security;
@@ -290,12 +298,25 @@ create policy portfolio_transactions_visible_portfolio_read
             where p.id = portfolio_transactions.portfolio_id
         )
     );
+create policy portfolio_transactions_authorized_insert
+    on public.portfolio_transactions for insert to authenticated
+    with check (
+        exists (
+            select 1 from public.portfolios as p
+            where p.id = portfolio_transactions.portfolio_id
+        )
+    );
 
 grant select on table
     public.brokers, public.dividends, public.instruments,
     public.portfolio_positions, public.portfolio_transactions,
     public.portfolios, public.prices
 to authenticated;
+grant insert (
+    portfolio_id, broker_id, ticker, transaction_type, transaction_date,
+    quantity, unit_price, gross_amount, fees, taxes, net_cash_amount, source, notes
+) on table public.portfolio_transactions to authenticated;
+grant usage on sequence public.portfolio_transactions_id_seq to authenticated;
 grant insert (date, ticker, price) on table public.prices to authenticated;
 grant usage on sequence public.prices_id_seq to authenticated;
 
@@ -303,6 +324,39 @@ commit;
 ```
 
 La policy permette a ogni utente autenticato di inserire prezzi condivisi soltanto per strumenti privi di tutte e tre le sorgenti automatiche. Il client può scrivere solo `date`, `ticker` e `price`: `id` e `created_at` non sono inviabili dall'applicazione e `created_at` usa il default UTC della tabella. La chiave univoca `(date, ticker)` impedisce di inserire due prezzi dello stesso titolo nella stessa data.
+
+Per abilitare l’importazione transazioni web su un database già configurato, esegui una sola volta questo aggiornamento nel **SQL Editor** di Supabase. Non concede modifica o cancellazione e RLS consente l’inserimento solo nei portafogli già visibili all’utente autenticato:
+
+```sql
+begin;
+
+revoke all privileges on table public.portfolio_transactions
+    from public, anon, authenticated;
+revoke all privileges on sequence public.portfolio_transactions_id_seq
+    from public, anon, authenticated;
+
+grant select on table public.portfolio_transactions to authenticated;
+grant insert (
+    portfolio_id, broker_id, ticker, transaction_type, transaction_date,
+    quantity, unit_price, gross_amount, fees, taxes, net_cash_amount, source, notes
+) on table public.portfolio_transactions to authenticated;
+grant usage on sequence public.portfolio_transactions_id_seq to authenticated;
+
+drop policy if exists portfolio_transactions_authorized_insert
+    on public.portfolio_transactions;
+create policy portfolio_transactions_authorized_insert
+    on public.portfolio_transactions for insert to authenticated
+    with check (
+        exists (
+            select 1 from public.portfolios as p
+            where p.id = portfolio_transactions.portfolio_id
+        )
+    );
+
+commit;
+```
+
+Non eseguire il blocco se la tabella o la sequenza non esistono ancora. La pagina usa l’account Supabase dell’utente e non richiede chiavi privilegiate; l’analisi confronta le righe con quelle già registrate prima di mostrare l’anteprima.
 
 Se il database è già configurato con le precedenti policy di sola lettura, esegui questo aggiornamento nel **SQL Editor** di Supabase. Non è stato applicato automaticamente al progetto remoto:
 
@@ -391,7 +445,7 @@ Dopo qualche secondo, vedrai partire il job. Cliccaci sopra per vedere i log in 
 
 ## Passo 7: Pubblicare la pagina web con GitHub Pages
 
-Il sito pubblica **solo `index.html`**, che contiene la dashboard. La vecchia pagina di prova è conservata nel repository come `index_old.html` e non viene distribuita. Il workflow `.github/workflows/pages.yml` copia `index.html` nell'artefatto Pages: nessun altro file del repository viene pubblicato.
+Il sito pubblica `index.html` e `transaction-import.js`, necessari per la dashboard e l’importazione guidata. La vecchia pagina di prova è conservata nel repository come `index_old.html` e non viene distribuita. Il workflow `.github/workflows/pages.yml` copia entrambi i file nell'artefatto Pages; gli altri file del repository non vengono pubblicati.
 
 1. Prima di pubblicare, controlla che `index.html` non contenga password, credenziali o dati che non vuoi rendere pubblici. La chiave Supabase publishable/anon è destinata all'uso nel browser; la pagina richiede l'accesso con un account autorizzato e le policy RLS limitano le righe per proprietario/Admin. Non inserire mai `DATABASE_URL` o una chiave Supabase `service_role` nella pagina. Il sito è raggiungibile pubblicamente, ma i dati richiedono una sessione autenticata.
 2. Apri il repository su GitHub e vai in **Settings** > **Pages**. In **Build and deployment**, imposta **Source** su **GitHub Actions**.

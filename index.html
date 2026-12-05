@@ -9,6 +9,8 @@
     <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.2.0/dist/chartjs-plugin-zoom.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/decimal.js@10.4.3/decimal.min.js"></script>
     <script>
         try {
             document.documentElement.dataset.theme = localStorage.getItem('tracker-theme') === 'light'
@@ -303,6 +305,65 @@
 
         .transactions-page { display: flex; flex-direction: column; }
         .transactions-page[hidden] { display: none; }
+        .transaction-import-page { display: flex; flex-direction: column; gap: 10px; }
+        .transaction-import-page[hidden] { display: none; }
+        .transaction-import-panel { display: grid; gap: 9px; padding: 13px; }
+        .transaction-import-panel h2 { margin: 0; font-size: 14px; line-height: 1.25; }
+        .transaction-import-panel .section-description { margin-top: 3px; font-size: 10px; line-height: 1.4; }
+        .transaction-import-fields {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(190px, 1fr));
+            gap: 9px;
+        }
+        .transaction-import-field { display: grid; gap: 4px; color: var(--muted); font-size: 10px; }
+        .transaction-import-field[hidden] { display: none; }
+        .transaction-import-field select, .transaction-import-file-input {
+            width: 100%;
+            min-height: 32px;
+            padding: 5px 8px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface-raised);
+            color: var(--text);
+        }
+        .transaction-import-drop {
+            display: grid;
+            min-height: 68px;
+            place-items: center;
+            padding: 10px;
+            border: 1px dashed var(--border);
+            border-radius: 10px;
+            color: var(--muted);
+            text-align: center;
+            cursor: pointer;
+        }
+        .transaction-import-drop.is-dragging { border-color: var(--accent); color: var(--accent); }
+        .transaction-import-drop p { margin: 0; font-size: 11px; line-height: 1.6; }
+        .transaction-import-template { margin: 0; color: var(--muted); font-size: 10px; }
+        .transaction-import-template[hidden] { display: none; }
+        .transaction-import-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .transaction-import-action {
+            min-height: 34px;
+            padding: 7px 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface-raised);
+            color: var(--text);
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .transaction-import-action.primary { border-color: rgba(56, 189, 248, .45); color: var(--accent); }
+        .transaction-import-action:disabled { opacity: .5; cursor: not-allowed; }
+        .transaction-import-status { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+        .transaction-import-status.is-error { color: var(--negative); }
+        .transaction-import-status.is-warning { color: #fbbf24; }
+        .transaction-import-results { display: flex; flex-direction: column; min-height: 0; padding: 13px; }
+        .transaction-import-results[hidden] { display: none; }
+        .transaction-import-results h3 { margin: 0; font-size: 13px; }
+        .transaction-import-results .table-scroll { margin-top: 8px; }
+        .transaction-import-table { min-width: 930px; }
+        .transaction-import-table td, .transaction-import-table th { white-space: nowrap; }
+        .transaction-import-issues { margin: 0; padding-left: 20px; color: var(--negative); font-size: 11px; line-height: 1.6; }
         .transactions-heading h2, .transactions-panel h3 { margin: 0; font-size: 15px; }
         .transactions-heading p, .transactions-panel > p { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
         .transaction-toolbar, .transaction-filters, .transaction-filter {
@@ -1070,6 +1131,11 @@
             .chart-wrap { min-height: 300px; padding: 8px 4px; }
         }
 
+        @media (max-width: 700px) {
+            .transaction-import-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            #transaction-import-broker-field { grid-column: 1 / -1; }
+        }
+
         @media (max-width: 480px) {
             .portfolio-control { max-width: 160px; }
             .control-label { font-size: 7px; }
@@ -1101,8 +1167,9 @@
                 padding: 16px 0;
             }
 
-            .dashboard-page, .transactions-page { flex: 1; min-height: 0; }
+            .dashboard-page, .transactions-page, .transaction-import-page { flex: 1; min-height: 0; }
             .dashboard-grid, .transactions-grid { flex: 1; min-height: 0; }
+            .transaction-import-results { flex: 1; }
             .chart-panel, .assets-panel { height: 100%; min-height: 0; }
             .chart-wrap { min-height: 0; }
             #asset-list { min-height: 0; }
@@ -1227,6 +1294,12 @@
                     </svg>
                     <span class="nav-label">Transazioni</span>
                 </button>
+                <button class="nav-button" type="button" data-page-target="transaction-import" aria-label="Importa transazioni" aria-controls="transaction-import-page">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                        <path d="M12 16V4m0 0L7 9m5-5 5 5M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
+                    </svg>
+                    <span class="nav-label">Importa transazioni</span>
+                </button>
             </nav>
         </aside>
         <div class="page-content">
@@ -1273,7 +1346,6 @@
                 </div>
                 <p id="load-status" class="load-status" role="status" aria-live="polite" hidden></p>
             </section>
-
             <section class="panel assets-panel" aria-label="Titoli del portafoglio">
                 <div class="assets-toolbar">
                     <span class="assets-title">Posizioni</span>
@@ -1403,6 +1475,71 @@
                 </section>
             </div>
         </section>
+        <section id="transaction-import-page" class="page-view transaction-import-page" data-page-view aria-label="Importazione transazioni" hidden>
+            <section class="panel transaction-import-panel" aria-labelledby="transaction-import-title">
+                <div>
+                    <h2 id="transaction-import-title">Importa transazioni</h2>
+                    <p class="section-description">Seleziona un portafoglio accessibile, scegli il formato e carica i file. L’analisi non scrive nel database; potrai controllare le nuove righe prima di confermare.</p>
+                </div>
+                <div class="transaction-import-fields">
+                    <label class="transaction-import-field" for="transaction-import-format">
+                        Tipo di importazione
+                        <select id="transaction-import-format">
+                            <option value="degiro">Degiro (Account CSV)</option>
+                            <option value="directa">Directa (Movimenti CSV)</option>
+                            <option value="fineco">Fineco (Movimenti + Ordini XLSX)</option>
+                            <option value="manual">Manuale (workbook XLSX)</option>
+                        </select>
+                    </label>
+                    <label class="transaction-import-field" for="transaction-import-portfolio">
+                        Portafoglio
+                        <select id="transaction-import-portfolio" required disabled>
+                            <option value="">Caricamento…</option>
+                        </select>
+                    </label>
+                    <label id="transaction-import-broker-field" class="transaction-import-field" for="transaction-import-broker" hidden>
+                        Intermediario per importazione manuale
+                        <select id="transaction-import-broker" required></select>
+                    </label>
+                </div>
+                <p id="transaction-import-manual-template" class="transaction-import-template" hidden>
+                    Modello per importazione manuale:
+                    <a href="import/import_manuale_web.xlsx" download>scarica il workbook</a>.
+                </p>
+                <label id="transaction-import-drop" class="transaction-import-drop" for="transaction-import-files">
+                    <p id="transaction-import-files-label">Trascina qui il CSV DEGIRO o selezionalo dal dispositivo.</p>
+                    <input id="transaction-import-files" class="transaction-import-file-input" type="file" accept=".csv,text/csv" multiple hidden>
+                </label>
+                <p id="transaction-import-status" class="transaction-import-status" role="status" aria-live="polite" hidden></p>
+                <ul id="transaction-import-issues" class="transaction-import-issues" hidden></ul>
+                <div class="transaction-import-actions">
+                    <button id="transaction-import-analyze" class="transaction-import-action primary" type="button" disabled>Analizza file</button>
+                    <button id="transaction-import-confirm" class="transaction-import-action primary" type="button" hidden>Conferma importazione</button>
+                </div>
+            </section>
+            <section id="transaction-import-results" class="panel transaction-import-results" aria-label="Anteprima delle nuove transazioni" hidden>
+                <h3>Nuove transazioni da importare</h3>
+                <div class="table-scroll">
+                    <table class="data-table transaction-import-table">
+                        <thead>
+                            <tr>
+                                <th scope="col"><button class="table-sort-button" type="button" data-import-sort="transaction_date" aria-sort="ascending">Data<span class="table-sort-indicator" aria-hidden="true">↑</span></button></th>
+                                <th scope="col"><button class="table-sort-button" type="button" data-import-sort="transaction_type" aria-sort="none">Tipo<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                <th scope="col"><button class="table-sort-button" type="button" data-import-sort="ticker" aria-sort="none">Ticker<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-import-sort="quantity" aria-sort="none">Quantità<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-import-sort="unit_price" aria-sort="none">Prezzo<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-import-sort="gross_amount" aria-sort="none">Controvalore<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-import-sort="fees" aria-sort="none">Commissioni<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-import-sort="taxes" aria-sort="none">Tasse<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-import-sort="net_cash_amount" aria-sort="none">Flusso<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                <th scope="col"><button class="table-sort-button" type="button" data-import-sort="notes" aria-sort="none">Note<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                            </tr>
+                        </thead>
+                        <tbody id="transaction-import-rows"></tbody>
+                    </table>
+                </div>
+            </section>
+        </section>
     </main>
         </div>
     </div>
@@ -1432,6 +1569,7 @@
             </form>
         </dialog>
 
+    <script src="transaction-import.js"></script>
     <script>
         const SUPABASE_URL = 'https://wbwwjwfhgvrwtoaitleh.supabase.co';
         const SUPABASE_ANON_KEY = 'sb_publishable_mMYcQfDTg7ziPFS_Nrb5PA_4I8KVBet';
@@ -3214,6 +3352,16 @@
                 return;
             }
 
+            try {
+                await window.initializeTransactionImporter(supabaseClient, portfolios);
+            } catch (importError) {
+                console.error('Errore durante l’inizializzazione dell’importazione:', importError);
+                const status = document.getElementById('transaction-import-status');
+                status.textContent = 'Impossibile preparare l’importazione. Verifica i permessi SELECT per brokers e instruments.';
+                status.hidden = false;
+                status.classList.add('is-error');
+            }
+
             const select = document.getElementById('portfolio-select');
             select.replaceChildren();
             if (portfolios.length === 0) {
@@ -3242,10 +3390,16 @@
             button.addEventListener('click', () => {
                 const nextPage = button.dataset.pageTarget;
                 activePage = nextPage;
-                const targetPageId = nextPage === 'overview' ? 'dashboard-page' : 'transactions-page';
-                document.getElementById('brand-caption').textContent = nextPage === 'overview'
-                    ? 'Panoramica del portafoglio'
-                    : 'Transazioni e liquidità';
+                const targetPageId = {
+                    overview: 'dashboard-page',
+                    transactions: 'transactions-page',
+                    'transaction-import': 'transaction-import-page'
+                }[nextPage];
+                document.getElementById('brand-caption').textContent = {
+                    overview: 'Panoramica del portafoglio',
+                    transactions: 'Transazioni e liquidità',
+                    'transaction-import': 'Importazione transazioni'
+                }[nextPage];
                 document.querySelectorAll('[data-page-target]').forEach(navButton => {
                     if (navButton.dataset.pageTarget === nextPage) {
                         navButton.setAttribute('aria-current', 'page');
@@ -3264,6 +3418,13 @@
                 }
             });
         });
+
+        window.onTransactionsImported = portfolioId => {
+            portfolioDataCache.delete(String(portfolioId));
+            transactionDataCache.delete(String(portfolioId));
+            if (String(activePortfolioId) === String(portfolioId)) handlePortfolioChange(portfolioId);
+            if (activePage === 'transactions') loadPortfolioTransactions(portfolioId);
+        };
 
         const appLayout = document.querySelector('.app-layout');
         const sidebarToggle = document.getElementById('toggle-sidebar');
