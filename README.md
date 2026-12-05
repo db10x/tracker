@@ -156,7 +156,7 @@ Nella pagina, il menu consente di scegliere solo un portafoglio: all'avvio viene
 
 `index.html` usa la chiave publishable Supabase, che è pubblica per definizione, e richiede il login email/password con un account creato in **Authentication → Users**. La pagina non offre la registrazione autonoma. Non inserire mai una chiave `service_role` o `DATABASE_URL` nel browser.
 
-Il database usa `portfolios.owner_id` (UUID di `auth.users`) come proprietario; le posizioni e le transazioni ereditano l'accesso dal portafoglio. L'Admin è registrato in `tracker_security.admin_users`; la funzione `tracker_security.is_admin()` è usata dalle policy e la tabella dei ruoli non è leggibile direttamente. Broker, strumenti, prezzi e dividendi sono dati condivisi tra utenti autenticati. La pagina ha sola lettura: `anon` non riceve privilegi sulle tabelle e `authenticated` riceve soltanto `SELECT`.
+Il database usa `portfolios.owner_id` (UUID di `auth.users`) come proprietario; le posizioni e le transazioni ereditano l'accesso dal portafoglio. L'Admin è registrato in `tracker_security.admin_users`; la funzione `tracker_security.is_admin()` è usata dalle policy e la tabella dei ruoli non è leggibile direttamente. Broker, strumenti, prezzi e dividendi sono dati condivisi tra utenti autenticati. `anon` non riceve privilegi sulle tabelle; `authenticated` può inserire prezzi solo per strumenti senza `ticker_yf`, `ticker_eodhd` e `isin_stfi`, e solo nelle colonne `date`, `ticker` e `price`. Il campo `created_at` resta generato dal database.
 
 Se `owner_id` non esiste ancora in un database esistente, crea prima gli account Auth e assegna un proprietario a ogni portafoglio prima di renderlo obbligatorio. Esegui una sola volta, sostituendo gli UUID segnaposto in base alla proprietà reale:
 
@@ -230,7 +230,7 @@ grant execute on function tracker_security.is_admin() to authenticated;
 commit;
 ```
 
-Abilita RLS e applica policy di sola lettura. Non creare policy per `anon`; le tabelle condivise sono leggibili solo da utenti autenticati, mentre portafogli, posizioni e transazioni sono filtrati per proprietario o Admin:
+Abilita RLS e applica le policy. Non creare policy per `anon`; le tabelle condivise sono leggibili solo da utenti autenticati, mentre portafogli, posizioni e transazioni sono filtrati per proprietario o Admin:
 
 ```sql
 begin;
@@ -240,6 +240,8 @@ revoke all privileges on table
     public.portfolio_positions, public.portfolio_transactions,
     public.portfolios, public.prices
 from public, anon, authenticated;
+revoke all privileges on sequence public.prices_id_seq
+    from public, anon, authenticated;
 grant usage on schema public to authenticated;
 
 alter table public.brokers enable row level security;
@@ -254,6 +256,17 @@ create policy instruments_authenticated_read
     on public.instruments for select to authenticated using (true);
 create policy prices_authenticated_read
     on public.prices for select to authenticated using (true);
+create policy prices_authenticated_manual_insert
+    on public.prices for insert to authenticated
+    with check (
+        exists (
+            select 1 from public.instruments as i
+            where i.ticker = prices.ticker
+                and nullif(btrim(i.ticker_yf), '') is null
+                and nullif(btrim(i.ticker_eodhd), '') is null
+                and nullif(btrim(i.isin_stfi), '') is null
+        )
+    );
 create policy dividends_authenticated_read
     on public.dividends for select to authenticated using (true);
 create policy brokers_authenticated_read
@@ -283,6 +296,38 @@ grant select on table
     public.portfolio_positions, public.portfolio_transactions,
     public.portfolios, public.prices
 to authenticated;
+grant insert (date, ticker, price) on table public.prices to authenticated;
+grant usage on sequence public.prices_id_seq to authenticated;
+
+commit;
+```
+
+La policy permette a ogni utente autenticato di inserire prezzi condivisi soltanto per strumenti privi di tutte e tre le sorgenti automatiche. Il client può scrivere solo `date`, `ticker` e `price`: `id` e `created_at` non sono inviabili dall'applicazione e `created_at` usa il default UTC della tabella. La chiave univoca `(date, ticker)` impedisce di inserire due prezzi dello stesso titolo nella stessa data.
+
+Se il database è già configurato con le precedenti policy di sola lettura, esegui questo aggiornamento nel **SQL Editor** di Supabase. Non è stato applicato automaticamente al progetto remoto:
+
+```sql
+begin;
+
+revoke insert on table public.prices from public, anon, authenticated;
+revoke all privileges on sequence public.prices_id_seq
+    from public, anon, authenticated;
+
+grant insert (date, ticker, price) on table public.prices to authenticated;
+grant usage on sequence public.prices_id_seq to authenticated;
+
+drop policy if exists prices_authenticated_manual_insert on public.prices;
+create policy prices_authenticated_manual_insert
+    on public.prices for insert to authenticated
+    with check (
+        exists (
+            select 1 from public.instruments as i
+            where i.ticker = prices.ticker
+                and nullif(btrim(i.ticker_yf), '') is null
+                and nullif(btrim(i.ticker_eodhd), '') is null
+                and nullif(btrim(i.isin_stfi), '') is null
+        )
+    );
 
 commit;
 ```

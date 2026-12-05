@@ -758,7 +758,6 @@
 
         .asset-row:hover { background: color-mix(in srgb, var(--surface-raised) 82%, transparent); }
         .asset-row.is-active { border-left-color: var(--asset-color, var(--accent)); background: color-mix(in srgb, var(--asset-color, var(--accent)) 9%, transparent); }
-        .asset-row:disabled { cursor: default; opacity: .55; }
         .asset-main { display: contents; }
         .asset-identity { min-width: 0; display: flex; align-items: center; gap: 9px; }
         .asset-text { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
@@ -774,7 +773,25 @@
         }
 
         .asset-ticker { flex: 0 0 auto; color: var(--text); font-family: "SFMono-Regular", Consolas, monospace; font-size: 11px; font-weight: 700; }
+        .asset-ticker-select { padding: 0; border: 0; background: transparent; cursor: pointer; }
         .asset-description { min-width: 0; max-width: 190px; overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+        .manual-price-button {
+            display: none;
+            min-height: 26px;
+            flex: 0 0 auto;
+            align-items: center;
+            justify-content: center;
+            padding: 0 8px;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: var(--surface-raised);
+            color: var(--accent);
+            cursor: pointer;
+            font-size: 9px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .manual-price-button:hover { border-color: rgba(56, 189, 248, .5); }
         .asset-price, .asset-variation, .asset-purchase-variation { color: var(--text); font-family: "SFMono-Regular", Consolas, monospace; font-size: 10px; font-weight: 600; text-align: right; white-space: nowrap; }
         .asset-price { grid-column: 2; grid-row: 1; }
         .asset-variation { grid-column: 3; grid-row: 1; }
@@ -819,6 +836,7 @@
         .dashboard-grid.is-assets-expanded .compact-only { display: none; }
         .dashboard-grid.is-assets-expanded .filter-heading { display: flex; }
         .dashboard-grid.is-assets-expanded .compact-filter-controls { display: none; }
+        .dashboard-grid.is-assets-expanded .manual-price-button { display: inline-flex; }
         .dashboard-grid.is-assets-expanded .asset-type { grid-column: 2; grid-row: 1; }
         .dashboard-grid.is-assets-expanded .asset-compartment { grid-column: 3; grid-row: 1; }
         .dashboard-grid.is-assets-expanded .asset-price { grid-column: 4; }
@@ -863,6 +881,49 @@
 
         .load-status[hidden] { display: none; }
         .app-shell[hidden], .auth-screen[hidden] { display: none; }
+
+        .manual-price-dialog {
+            width: min(420px, calc(100% - 32px));
+            padding: 0;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            background: var(--surface-raised);
+            color: var(--text);
+            box-shadow: 0 24px 70px rgba(0, 0, 0, .38);
+        }
+
+        .manual-price-dialog::backdrop { background: rgba(2, 6, 23, .68); backdrop-filter: blur(3px); }
+        .manual-price-form { display: grid; gap: 14px; padding: 20px; }
+        .manual-price-title { margin: 0; font-size: 15px; }
+        .manual-price-copy { margin: -8px 0 2px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+        .manual-price-field { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
+        .manual-price-field input {
+            width: 100%;
+            min-height: 36px;
+            padding: 7px 9px;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: var(--surface);
+            color: var(--text);
+            font: inherit;
+        }
+        .manual-price-field input[readonly] { color: var(--faint); }
+        .manual-price-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+        .manual-price-action {
+            min-height: 34px;
+            padding: 0 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface);
+            color: var(--muted);
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        .manual-price-action.primary { border-color: rgba(56, 189, 248, .4); color: var(--accent); }
+        .manual-price-status { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+        .manual-price-status.is-error { color: var(--negative); }
+        .manual-price-status[hidden] { display: none; }
 
         .auth-screen {
             min-height: 100vh;
@@ -1347,6 +1408,30 @@
     </div>
     </div>
 
+        <dialog id="manual-price-dialog" class="manual-price-dialog" aria-labelledby="manual-price-title">
+            <form id="manual-price-form" class="manual-price-form">
+                <h2 id="manual-price-title" class="manual-price-title">Inserisci prezzo manuale</h2>
+                <p class="manual-price-copy">Il prezzo verrà salvato nello storico del titolo alla data selezionata.</p>
+                <label class="manual-price-field" for="manual-price-ticker">
+                    Ticker
+                    <input id="manual-price-ticker" type="text" readonly>
+                </label>
+                <label class="manual-price-field" for="manual-price-date">
+                    Data del prezzo
+                    <input id="manual-price-date" type="date" required>
+                </label>
+                <label class="manual-price-field" for="manual-price-value">
+                    Prezzo
+                    <input id="manual-price-value" type="number" min="0.01" max="99999999.99" step="0.01" inputmode="decimal" required>
+                </label>
+                <p id="manual-price-status" class="manual-price-status" role="status" aria-live="polite" hidden></p>
+                <div class="manual-price-actions">
+                    <button id="manual-price-cancel" class="manual-price-action" type="button">Annulla</button>
+                    <button class="manual-price-action primary" type="submit">Salva prezzo</button>
+                </div>
+            </form>
+        </dialog>
+
     <script>
         const SUPABASE_URL = 'https://wbwwjwfhgvrwtoaitleh.supabase.co';
         const SUPABASE_ANON_KEY = 'sb_publishable_mMYcQfDTg7ziPFS_Nrb5PA_4I8KVBet';
@@ -1360,6 +1445,10 @@
         let portfolioRequestId = 0;
         let transactionRequestId = 0;
         let activePortfolioId = '';
+        let activePortfolioData = null;
+        let manualPriceTicker = '';
+        let manualPricePortfolioId = '';
+        let manualPriceRequestId = 0;
         const portfolioDataCache = new Map();
         const transactionDataCache = new Map();
         let activePage = 'overview';
@@ -1694,7 +1783,8 @@
             quantities,
             averagePurchasePrices,
             instrumentTypes,
-            instrumentCompartments
+            instrumentCompartments,
+            manualPriceEligibility
         ) {
             const byTicker = new Map();
             records.forEach(record => {
@@ -1732,6 +1822,7 @@
                         description: latest?.description || '',
                         tipo: instrumentTypes.get(ticker) || '',
                         comparto: instrumentCompartments.get(ticker) || '',
+                        manualPriceAvailable: manualPriceEligibility.get(ticker) === true,
                         latestDate: latest?.date || null,
                         quantity,
                         price: Number.isFinite(price) ? price : null,
@@ -1754,6 +1845,119 @@
                 })
                 .sort((a, b) => a.ticker.localeCompare(b.ticker, 'it'));
         }
+
+        function hasNoAutomaticPriceSource(instrument) {
+            return ['ticker_yf', 'ticker_eodhd', 'isin_stfi'].every(field =>
+                !String(instrument[field] ?? '').trim()
+            );
+        }
+
+        function setManualPriceStatus(message, isError = false) {
+            const status = document.getElementById('manual-price-status');
+            status.textContent = message;
+            status.hidden = !message;
+            status.classList.toggle('is-error', isError);
+        }
+
+        function openManualPriceDialog(ticker) {
+            manualPriceRequestId += 1;
+            manualPriceTicker = ticker;
+            manualPricePortfolioId = activePortfolioId;
+            document.getElementById('manual-price-form').reset();
+            document.getElementById('manual-price-ticker').value = ticker;
+            const now = new Date();
+            document.getElementById('manual-price-date').value = new Date(
+                now.getTime() - now.getTimezoneOffset() * 60000
+            ).toISOString().slice(0, 10);
+            setManualPriceStatus('');
+            document.getElementById('manual-price-cancel').textContent = 'Annulla';
+            document.querySelector('#manual-price-form [type="submit"]').disabled = false;
+            document.getElementById('manual-price-dialog').showModal();
+            document.getElementById('manual-price-value').focus();
+        }
+
+        const manualPriceDialog = document.getElementById('manual-price-dialog');
+        const manualPriceForm = document.getElementById('manual-price-form');
+        const manualPriceSubmit = manualPriceForm.querySelector('[type="submit"]');
+        document.getElementById('manual-price-cancel').addEventListener('click', () => {
+            manualPriceDialog.close();
+        });
+        manualPriceForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!manualPriceForm.reportValidity()) return;
+
+            const priceDate = document.getElementById('manual-price-date').value;
+            const price = Number(document.getElementById('manual-price-value').value);
+            const ticker = manualPriceTicker;
+            const portfolioId = manualPricePortfolioId;
+            const portfolioData = activePortfolioId === portfolioId
+                ? activePortfolioData
+                : getCachedPortfolioData(portfolioId);
+            const instrument = portfolioData?.instruments.find(item =>
+                item.ticker === ticker
+            );
+            if (
+                !ticker
+                || !portfolioId
+                || !instrument
+                || !hasNoAutomaticPriceSource(instrument)
+                || !Number.isFinite(price)
+                || price <= 0
+                || price > 99999999.99
+            ) {
+                setManualPriceStatus('I dati del titolo o del prezzo non sono validi. Riapri la finestra e riprova.', true);
+                return;
+            }
+
+            manualPriceSubmit.disabled = true;
+            const requestId = ++manualPriceRequestId;
+            setManualPriceStatus('Salvataggio del prezzo…');
+            const { error } = await supabaseClient
+                .from('prices')
+                .insert({ date: priceDate, ticker, price });
+            if (error) {
+                console.error('Errore durante il salvataggio del prezzo manuale:', error);
+                const message = error.code === '23505'
+                    ? 'Esiste già un prezzo per questo titolo alla data selezionata. Scegli un’altra data.'
+                    : error.code === '42501'
+                        ? 'Inserimento negato: verifica i permessi INSERT e la policy RLS di public.prices.'
+                        : 'Prezzo non salvato. Verifica la connessione e i vincoli della tabella prices.';
+                if (
+                    requestId === manualPriceRequestId
+                    && manualPriceTicker === ticker
+                    && manualPricePortfolioId === portfolioId
+                ) {
+                    setManualPriceStatus(message, true);
+                    manualPriceSubmit.disabled = false;
+                }
+                return;
+            }
+
+            const wasCached = getCachedPortfolioData(portfolioId) !== null;
+            const currentPortfolioData = activePortfolioId === portfolioId
+                ? activePortfolioData
+                : getCachedPortfolioData(portfolioId);
+            if (currentPortfolioData) {
+                const updatedPortfolioData = {
+                    ...currentPortfolioData,
+                    prices: [
+                        ...currentPortfolioData.prices,
+                        { date: priceDate, ticker, price }
+                    ]
+                };
+                if (wasCached) cachePortfolioData(portfolioId, updatedPortfolioData);
+                if (activePortfolioId === portfolioId) {
+                    renderPortfolioData(portfolioId, updatedPortfolioData);
+                }
+            }
+            if (
+                requestId !== manualPriceRequestId
+                || manualPriceTicker !== ticker
+                || manualPricePortfolioId !== portfolioId
+            ) return;
+            setManualPriceStatus('Prezzo salvato. La tabella e il grafico sono stati aggiornati.');
+            document.getElementById('manual-price-cancel').textContent = 'Chiudi';
+        });
 
         function renderAssetList() {
             const list = document.getElementById('asset-list');
@@ -1788,17 +1992,13 @@
             sortedSummaries.forEach(summary => {
                 const originalIndex = summaries.findIndex(item => item.ticker === summary.ticker);
                 const color = seriesColors[originalIndex % seriesColors.length];
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.className = 'asset-row';
-                button.dataset.ticker = summary.ticker;
-                button.style.setProperty('--asset-color', color);
-                button.disabled = !Number.isFinite(summary.price);
-                button.setAttribute('aria-pressed', String(selectedTickers.has(summary.ticker)));
-                button.setAttribute('aria-label',
+                const row = document.createElement('div');
+                row.className = 'asset-row';
+                row.dataset.ticker = summary.ticker;
+                row.setAttribute('role', 'group');
+                row.style.setProperty('--asset-color', color);
+                row.setAttribute('aria-label',
                     `${summary.ticker}, ${summary.description || 'nessuna descrizione'}, ${Number.isFinite(summary.price) ? `${numberFormat.format(summary.price)} euro` : 'nessun prezzo'}, valore di mercato ${Number.isFinite(summary.marketValue) ? `${numberFormat.format(summary.marketValue)} euro` : 'non disponibile'}, P/L giornaliero ${Number.isFinite(summary.dailyChange) ? formatSignedCurrency(summary.dailyChange) : 'non disponibile'}, P/L totale ${Number.isFinite(summary.purchaseChange) ? formatSignedCurrency(summary.purchaseChange) : 'non disponibile'}, variazione rispetto all'acquisto ${summary.purchaseVariation === null ? 'non disponibile' : `${numberFormat.format(summary.purchaseVariation)} percento`}, ${selectedTickers.has(summary.ticker) ? 'visibile nel grafico' : 'non visibile nel grafico'}`);
-                if (selectedTickers.has(summary.ticker)) button.classList.add('is-active');
-
                 const main = document.createElement('span');
                 main.className = 'asset-main';
                 const identity = document.createElement('span');
@@ -1807,14 +2007,28 @@
                 dot.className = 'asset-dot';
                 const text = document.createElement('span');
                 text.className = 'asset-text';
-                const ticker = document.createElement('span');
-                ticker.className = 'asset-ticker';
+                const ticker = document.createElement('button');
+                ticker.type = 'button';
+                ticker.className = 'asset-ticker asset-ticker-select';
+                ticker.disabled = !Number.isFinite(summary.price);
                 ticker.textContent = summary.ticker;
+                ticker.setAttribute('aria-label', `${selectedTickers.has(summary.ticker) ? 'Nascondi' : 'Mostra'} ${summary.ticker} nel grafico`);
+                ticker.setAttribute('aria-pressed', String(selectedTickers.has(summary.ticker)));
                 const description = document.createElement('span');
                 description.className = 'asset-description';
                 description.textContent = summary.description || 'Descrizione non disponibile';
                 text.append(ticker, description);
                 identity.append(dot, text);
+                if (summary.manualPriceAvailable) {
+                    const manualPriceButton = document.createElement('button');
+                    manualPriceButton.type = 'button';
+                    manualPriceButton.className = 'manual-price-button';
+                    manualPriceButton.textContent = 'Prezzo +';
+                    manualPriceButton.setAttribute('aria-label', `Inserisci prezzo manuale per ${summary.ticker}`);
+                    manualPriceButton.title = `Inserisci un prezzo manuale per ${summary.ticker}`;
+                    manualPriceButton.addEventListener('click', () => openManualPriceDialog(summary.ticker));
+                    identity.appendChild(manualPriceButton);
+                }
 
                 const price = document.createElement('span');
                 price.className = 'asset-price';
@@ -1868,7 +2082,7 @@
                 const quantity = document.createElement('span');
                 quantity.textContent = `Quantità ${new Intl.NumberFormat('it-IT', { maximumFractionDigits: 8 }).format(summary.quantity)}`;
                 metrics.append(quantity);
-                button.append(
+                row.append(
                     main,
                     type,
                     compartment,
@@ -1882,8 +2096,12 @@
                     totalChange,
                     metrics
                 );
-                button.addEventListener('click', () => toggleTicker(summary.ticker));
-                list.appendChild(button);
+                row.addEventListener('click', event => {
+                    if (event.target.closest('.manual-price-button') || !Number.isFinite(summary.price)) return;
+                    toggleTicker(summary.ticker);
+                });
+                if (selectedTickers.has(summary.ticker)) row.classList.add('is-active');
+                list.appendChild(row);
             });
         }
 
@@ -2827,7 +3045,9 @@
             portfolioDataCache.set(String(portfolioId), data);
         }
 
-        function renderPortfolioData(portfolioId, { positions, prices, dividends, purchases = [], instruments }) {
+        function renderPortfolioData(portfolioId, portfolioData) {
+            const { positions, prices, dividends, purchases = [], instruments } = portfolioData;
+            activePortfolioData = portfolioData;
             const quantities = new Map(positions.map(position =>
                 [position.ticker, Number(position.quantity)]
             ));
@@ -2856,6 +3076,9 @@
             const instrumentCompartments = new Map(instruments.map(instrument =>
                 [instrument.ticker, instrument.comparto || '']
             ));
+            const manualPriceEligibility = new Map(instruments.map(instrument =>
+                [instrument.ticker, hasNoAutomaticPriceSource(instrument)]
+            ));
             activePortfolioId = portfolioId;
             const records = prices.map(record => ({
                 ...record,
@@ -2867,7 +3090,8 @@
                 quantities,
                 averagePurchasePrices,
                 instrumentTypes,
-                instrumentCompartments
+                instrumentCompartments,
+                manualPriceEligibility
             );
             renderPortfolioMetrics(summaries);
             selectedTickers = new Set();
@@ -2935,7 +3159,7 @@
                 fetchPagedDividends(tickers),
                 supabaseClient
                     .from('instruments')
-                    .select('ticker, description, tipo, comparto')
+                    .select('ticker, description, tipo, comparto, ticker_yf, ticker_eodhd, isin_stfi')
                     .in('ticker', tickers),
                 fetchPagedPortfolioPurchases(portfolioId, tickers)
             ]);
