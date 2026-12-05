@@ -45,12 +45,13 @@ La tabella `instruments` contiene tutte le informazioni dell'anagrafica; `prices
 L'anagrafica iniziale è già stata caricata in `public.instruments`. Per un database nuovo, crea `instruments` con il DDL sopra e inserisci i record direttamente in Supabase. `Anagrafica.csv` non è necessario e può essere eliminato.
 
 
-Per aggiungere la gestione dei portafogli, esegui anche questo SQL nel SQL Editor. Su un database che contiene già `instruments` e `prices`, esegui solo questo blocco aggiuntivo, senza ricreare le tabelle esistenti:
+Prima di creare i portafogli, crea gli account autorizzati in **Authentication → Users** e annota i rispettivi UUID. Ogni portafoglio deve avere un proprietario Auth. Per aggiungere la gestione dei portafogli, esegui questo SQL nel SQL Editor; su un database che contiene già `instruments` e `prices`, non ricreare le tabelle esistenti:
 
 ```sql
 create table public.portfolios (
     id integer generated always as identity primary key,
-    name text not null unique check (btrim(name) <> '')
+    name text not null unique check (btrim(name) <> ''),
+    owner_id uuid not null references auth.users(id) on delete restrict
 );
 
 create table public.portfolio_positions (
@@ -64,7 +65,7 @@ create table public.portfolio_positions (
 );
 ```
 
-`portfolios` contiene un record per portafoglio, identificato da un ID intero assegnato automaticamente; `portfolio_positions` contiene una riga per ticker e portafoglio, con quantità posseduta e prezzo medio di acquisto. La chiave primaria composta impedisce duplicati dello stesso ticker nel portafoglio. Per aggiungere più titoli dello stesso ticker, aggiorna la quantità e il prezzo medio della riga esistente. `quantity` accetta frazioni di titolo; `average_purchase_price` è facoltativo e deve essere positivo: finché non è valorizzato, la variazione rispetto all'acquisto non viene mostrata. Se usi esclusivamente titoli interi, puoi sostituire `quantity` con `integer`. Le due tabelle non includono date di creazione, non necessarie alla pagina.
+`portfolios` contiene un record per portafoglio, identificato da un ID intero assegnato automaticamente e associato all'UUID del proprietario in `owner_id`; `portfolio_positions` contiene una riga per ticker e portafoglio, con quantità posseduta e prezzo medio di acquisto. La chiave primaria composta impedisce duplicati dello stesso ticker nel portafoglio. Per aggiungere più titoli dello stesso ticker, aggiorna la quantità e il prezzo medio della riga esistente. `quantity` accetta frazioni di titolo; `average_purchase_price` è facoltativo e deve essere positivo: finché non è valorizzato, la variazione rispetto all'acquisto non viene mostrata. Se usi esclusivamente titoli interi, puoi sostituire `quantity` con `integer`. Le due tabelle non includono date di creazione, non necessarie alla pagina.
 
 Per registrare acquisti, vendite, incassi e movimenti di liquidità, esegui anche questo SQL dopo aver creato `portfolios`, `instruments` e `portfolio_positions`. Ogni movimento è associato a un broker; `source` indica invece come è stato acquisito il dato (ad esempio inserimento manuale o importazione):
 
@@ -135,12 +136,13 @@ create index portfolio_transactions_ticker_date_idx
 
 alter table public.brokers enable row level security;
 alter table public.portfolio_transactions enable row level security;
-revoke all on public.brokers, public.portfolio_transactions from anon, authenticated;
+revoke all privileges on public.brokers, public.portfolio_transactions
+    from public, anon, authenticated;
 ```
 
 `portfolio_transactions.id` è una chiave tecnica generata automaticamente per identificare senza ambiguità ogni riga. Tutti gli importi sono in euro; `transaction_date` è l'unica data. `external_id` e `created_at` non sono previsti. `ticker` è obbligatorio per acquisti, vendite, dividendi e trasferimenti; il tipo `DIVIDEND` comprende sia i dividendi azionari sia le cedole obbligazionarie, distinguibili tramite `instruments.tipo`. Il ticker può essere nullo per versamenti/prelievi e per commissioni o imposte riferite all'intero conto. `quantity` e `unit_price` sono obbligatori per acquisti e vendite; per i trasferimenti è obbligatoria solo `quantity`. Tutti i valori presenti di quantità e prezzo unitario devono essere positivi. `gross_amount`, `fees` e `taxes` sono valori non negativi; per i trasferimenti gli importatori impostano questi tre campi a zero, mentre `net_cash_amount` deve essere `NULL` per il vincolo DB e perché non c'è un movimento di liquidità. Per gli altri tipi `net_cash_amount` è obbligatorio e indica il movimento netto effettivo, positivo per un accredito sul conto titoli e negativo per un addebito. Commissioni e imposte sono dettagli già inclusi nell'importo netto, non vanno sommate di nuovo.
 
-Per una singola operazione d'acquisto, vendita o dividendo/cedola, registra in `net_cash_amount` l'importo effettivamente addebitato o accreditato, incluse commissioni e ritenute. Versamenti (`DEPOSIT`) sono accrediti al conto e quindi positivi; prelievi (`WITHDRAWAL`) sono addebiti e quindi negativi. Per trasferire titoli tra due broker dello stesso portafoglio, registra due righe con stessa data, ticker e quantità: `TRANSFER_OUT` sul broker di origine e `TRANSFER_IN` su quello di destinazione. Entrambi hanno `net_cash_amount` nullo e non modificano la liquidità; negli importi `gross_amount`, `fees` e `taxes` sono registrati a zero, mentre quantità e, se disponibile, prezzo unitario identificano i titoli trasferiti. Eventuali commissioni di trasferimento vanno registrate separatamente come `FEE`. I tipi sono in maiuscolo come indicato dal vincolo. `source` descrive la provenienza del dato e non il broker: per esempio `manual` o `statement_import`. La pagina pubblica legge in sola lettura `brokers` e `portfolio_transactions` tramite il ruolo `anon`; i nomi degli intermediari e tutti i movimenti, gli importi e le note dei portafogli sono quindi visibili a chiunque acceda alla pagina. Non concedere permessi di scrittura. Le istruzioni RLS per abilitare questa lettura sono riportate sotto; se i dati non devono essere pubblici, non applicarle e usa un backend o un'autenticazione con policy per utente.
+Per una singola operazione d'acquisto, vendita o dividendo/cedola, registra in `net_cash_amount` l'importo effettivamente addebitato o accreditato, incluse commissioni e ritenute. Versamenti (`DEPOSIT`) sono accrediti al conto e quindi positivi; prelievi (`WITHDRAWAL`) sono addebiti e quindi negativi. Per trasferire titoli tra due broker dello stesso portafoglio, registra due righe con stessa data, ticker e quantità: `TRANSFER_OUT` sul broker di origine e `TRANSFER_IN` su quello di destinazione. Entrambi hanno `net_cash_amount` nullo e non modificano la liquidità; negli importi `gross_amount`, `fees` e `taxes` sono registrati a zero, mentre quantità e, se disponibile, prezzo unitario identificano i titoli trasferiti. Eventuali commissioni di trasferimento vanno registrate separatamente come `FEE`. I tipi sono in maiuscolo come indicato dal vincolo. `source` descrive la provenienza del dato e non il broker: per esempio `manual` o `statement_import`. La pagina mostra le transazioni solo agli utenti autenticati autorizzati dal proprietario del portafoglio o dal ruolo Admin; non concedere permessi di scrittura al browser.
 
 Per il TIR del portafoglio, i versamenti e i prelievi vanno interpretati dal punto di vista dell'investitore (versamento negativo, prelievo positivo); la valutazione finale deve includere sia i titoli sia la liquidità residua. Acquisti, vendite, dividendi/cedole, commissioni, imposte e trasferimenti tra broker sono movimenti interni al portafoglio e non vanno conteggiati una seconda volta come flussi esterni. `net_cash_amount` consente di ricostruire la liquidità cumulativa dai movimenti registrati.
 
@@ -150,61 +152,142 @@ La tabella delle posizioni può essere filtrata per `Tipo` e `Comparto` anche ne
 
 Nella pagina, il menu consente di scegliere solo un portafoglio: all'avvio viene selezionato il primo in ordine alfabetico e vengono caricati solo i suoi prezzi e le sue posizioni. Il menu laterale, comprimibile e con stato memorizzato nel browser, alterna la panoramica con grafico/posizioni e la vista Transazioni, che mostra i movimenti registrati, le quantità nette ricostruite per intermediario da acquisti/vendite/trasferimenti e il cash calcolato dai flussi `net_cash_amount`, dettagliato per intermediario con totale complessivo. Le colonne delle tabelle transazioni e titoli sono ordinabili. Se non ci sono portafogli, la pagina chiede di crearne uno invece di mostrare tutti i ticker.
 
-La pagina web visualizza i dati con la chiave pubblica Supabase. Abilita RLS e consenti al ruolo `anon` solo la lettura delle tabelle usate dalla pagina: `instruments`, `prices`, `portfolios`, `portfolio_positions`, `dividends`, `brokers` e `portfolio_transactions`. Sono pubblicamente leggibili i nomi dei portafogli, le posizioni, i prezzi medi di acquisto, i dividendi e l'intero storico delle transazioni, inclusi importi e note. Applica le policy sulle transazioni solo se accetti questa esposizione pubblica. La pagina non concede né richiede permessi di scrittura. Mostra la variazione percentuale rispetto al prezzo medio di acquisto e, per i dividendi, un marcatore `D` sul grafico con tooltip sull'importo; per i bond SimpleTools, l'importo rappresenta la cedola lorda per 100 di nominale e gli eventi futuri sono esclusi. Per un database nuovo, applica:
+## Accesso web e sicurezza RLS
+
+`index.html` usa la chiave publishable Supabase, che è pubblica per definizione, e richiede il login email/password con un account creato in **Authentication → Users**. La pagina non offre la registrazione autonoma. Non inserire mai una chiave `service_role` o `DATABASE_URL` nel browser.
+
+Il database usa `portfolios.owner_id` (UUID di `auth.users`) come proprietario; le posizioni e le transazioni ereditano l'accesso dal portafoglio. L'Admin è registrato in `tracker_security.admin_users`; la funzione `tracker_security.is_admin()` è usata dalle policy e la tabella dei ruoli non è leggibile direttamente. Broker, strumenti, prezzi e dividendi sono dati condivisi tra utenti autenticati. La pagina ha sola lettura: `anon` non riceve privilegi sulle tabelle e `authenticated` riceve soltanto `SELECT`.
+
+Se `owner_id` non esiste ancora in un database esistente, crea prima gli account Auth e assegna un proprietario a ogni portafoglio prima di renderlo obbligatorio. Esegui una sola volta, sostituendo gli UUID segnaposto in base alla proprietà reale:
 
 ```sql
+begin;
+
+alter table public.portfolios
+    add column owner_id uuid references auth.users(id) on delete restrict;
+
+update public.portfolios as p
+set owner_id = owners.owner_id
+from (values
+    (1, '<UUID_ADMIN>'::uuid),
+    (2, '<UUID_UTENTE_B>'::uuid),
+    (3, '<UUID_UTENTE_B>'::uuid),
+    (4, '<UUID_UTENTE_B>'::uuid)
+) as owners(portfolio_id, owner_id)
+where p.id = owners.portfolio_id;
+
+do $$
+begin
+    if exists (select 1 from public.portfolios where owner_id is null) then
+        raise exception 'Assegnare un proprietario a ogni portafoglio prima di continuare.';
+    end if;
+end
+$$;
+
+alter table public.portfolios
+    alter column owner_id set not null;
+create index portfolios_owner_id_idx
+    on public.portfolios (owner_id);
+
+commit;
+```
+
+Il progetto crea un ruolo Admin separato dai dati di portafoglio. Esegui una sola volta, sostituendo l'UUID segnaposto con quello dell'account Admin:
+
+```sql
+begin;
+
+create schema tracker_security;
+revoke all on schema tracker_security from public, anon, authenticated;
+grant usage on schema tracker_security to authenticated;
+
+create table tracker_security.admin_users (
+    user_id uuid primary key references auth.users(id) on delete cascade
+);
+alter table tracker_security.admin_users enable row level security;
+revoke all privileges on table tracker_security.admin_users
+    from public, anon, authenticated;
+insert into tracker_security.admin_users (user_id)
+values ('<UUID_ADMIN>');
+
+create function tracker_security.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+    select exists (
+        select 1
+        from tracker_security.admin_users as admin_user
+        where admin_user.user_id = (select auth.uid())
+    );
+$function$;
+revoke all privileges on function tracker_security.is_admin()
+    from public, anon, authenticated;
+grant execute on function tracker_security.is_admin() to authenticated;
+
+commit;
+```
+
+Abilita RLS e applica policy di sola lettura. Non creare policy per `anon`; le tabelle condivise sono leggibili solo da utenti autenticati, mentre portafogli, posizioni e transazioni sono filtrati per proprietario o Admin:
+
+```sql
+begin;
+
+revoke all privileges on table
+    public.brokers, public.dividends, public.instruments,
+    public.portfolio_positions, public.portfolio_transactions,
+    public.portfolios, public.prices
+from public, anon, authenticated;
+grant usage on schema public to authenticated;
+
+alter table public.brokers enable row level security;
+alter table public.dividends enable row level security;
 alter table public.instruments enable row level security;
+alter table public.portfolio_positions enable row level security;
+alter table public.portfolio_transactions enable row level security;
+alter table public.portfolios enable row level security;
 alter table public.prices enable row level security;
-alter table public.portfolios enable row level security;
-alter table public.portfolio_positions enable row level security;
-alter table public.dividends enable row level security;
-alter table public.brokers enable row level security;
-alter table public.portfolio_transactions enable row level security;
 
-grant select on public.instruments, public.prices, public.portfolios, public.portfolio_positions, public.dividends to anon;
-grant select on public.brokers, public.portfolio_transactions to anon;
+create policy instruments_authenticated_read
+    on public.instruments for select to authenticated using (true);
+create policy prices_authenticated_read
+    on public.prices for select to authenticated using (true);
+create policy dividends_authenticated_read
+    on public.dividends for select to authenticated using (true);
+create policy brokers_authenticated_read
+    on public.brokers for select to authenticated using (true);
+create policy portfolios_owner_or_admin_read
+    on public.portfolios for select to authenticated
+    using (owner_id = (select auth.uid()) or (select tracker_security.is_admin()));
+create policy portfolio_positions_visible_portfolio_read
+    on public.portfolio_positions for select to authenticated
+    using (
+        exists (
+            select 1 from public.portfolios as p
+            where p.id = portfolio_positions.portfolio_id
+        )
+    );
+create policy portfolio_transactions_visible_portfolio_read
+    on public.portfolio_transactions for select to authenticated
+    using (
+        exists (
+            select 1 from public.portfolios as p
+            where p.id = portfolio_transactions.portfolio_id
+        )
+    );
 
-create policy "Allow anonymous read access to instruments"
-    on public.instruments for select to anon using (true);
-create policy "Allow anonymous read access to prices"
-    on public.prices for select to anon using (true);
-create policy "Allow anonymous read access to dividends"
-    on public.dividends for select to anon using (true);
-create policy "Allow anonymous read access to portfolios"
-    on public.portfolios for select to anon using (true);
-create policy "Allow anonymous read access to portfolio positions"
-    on public.portfolio_positions for select to anon using (true);
-create policy "Allow anonymous read access to brokers"
-    on public.brokers for select to anon using (true);
-create policy "Allow anonymous read access to portfolio transactions"
-    on public.portfolio_transactions for select to anon using (true);
+grant select on table
+    public.brokers, public.dividends, public.instruments,
+    public.portfolio_positions, public.portfolio_transactions,
+    public.portfolios, public.prices
+to authenticated;
+
+commit;
 ```
 
-Le righe di `portfolio_positions` devono riferirsi a ticker già presenti in `instruments`. Dopo l'importazione iniziale, modifica l'anagrafica direttamente in Supabase con un ruolo autorizzato; crea o modifica portafogli e posizioni allo stesso modo, non dalla chiave anon della pagina.
-
-Se hai già applicato le policy anon per `instruments` e `prices`, non rieseguire quelle istruzioni: applica solo le seguenti per le nuove tabelle.
-
-```sql
-alter table public.portfolios enable row level security;
-alter table public.portfolio_positions enable row level security;
-alter table public.dividends enable row level security;
-alter table public.brokers enable row level security;
-alter table public.portfolio_transactions enable row level security;
-
-grant select on public.portfolios, public.portfolio_positions, public.dividends to anon;
-grant select on public.brokers, public.portfolio_transactions to anon;
-
-create policy "Allow anonymous read access to portfolios"
-    on public.portfolios for select to anon using (true);
-create policy "Allow anonymous read access to portfolio positions"
-    on public.portfolio_positions for select to anon using (true);
-create policy "Allow anonymous read access to dividends"
-    on public.dividends for select to anon using (true);
-create policy "Allow anonymous read access to brokers"
-    on public.brokers for select to anon using (true);
-create policy "Allow anonymous read access to portfolio transactions"
-    on public.portfolio_transactions for select to anon using (true);
-```
+Le righe di `portfolio_positions` devono riferirsi a ticker già presenti in `instruments`. Dopo l'importazione iniziale, modifica l'anagrafica e i portafogli tramite un ruolo autorizzato, non dalla pagina web. La pagina mostra la variazione percentuale rispetto al prezzo medio di acquisto e, per i dividendi, un marcatore `D` sul grafico con tooltip sull'importo; per i bond SimpleTools, l'importo rappresenta la cedola lorda per 100 di nominale e gli eventi futuri sono esclusi.
 
 Ora recuperiamo le credenziali: premi il tasto Connect nel menu in alto. Nella finestra che si apre a destra seleziona Direct Connection string e come connection method Connection pooler e Type URI. Copia la connection string (sarà simile a postgresql://postgres.wbwwjwfhgvrwtoaitleh:[YOUR-PASSWORD]@aws-0-eu-west-1.pooler.supabase.com:6543/postgres). Conserva questa stringa, ti servirà tra poco.
 
@@ -265,7 +348,7 @@ Dopo qualche secondo, vedrai partire il job. Cliccaci sopra per vedere i log in 
 
 Il sito pubblica **solo `index.html`**, che contiene la dashboard. La vecchia pagina di prova è conservata nel repository come `index_old.html` e non viene distribuita. Il workflow `.github/workflows/pages.yml` copia `index.html` nell'artefatto Pages: nessun altro file del repository viene pubblicato.
 
-1. Prima di pubblicare, controlla che `index.html` non contenga password, credenziali o dati che non vuoi rendere pubblici. La chiave Supabase publishable/anon è destinata all'uso nel browser: proteggi i dati con le policy RLS in sola lettura descritte sopra. Non inserire mai `DATABASE_URL` o una chiave Supabase service-role nella pagina. Il sito pubblicato è accessibile a chiunque abbia il link, anche se il repository è privato.
+1. Prima di pubblicare, controlla che `index.html` non contenga password, credenziali o dati che non vuoi rendere pubblici. La chiave Supabase publishable/anon è destinata all'uso nel browser; la pagina richiede l'accesso con un account autorizzato e le policy RLS limitano le righe per proprietario/Admin. Non inserire mai `DATABASE_URL` o una chiave Supabase `service_role` nella pagina. Il sito è raggiungibile pubblicamente, ma i dati richiedono una sessione autenticata.
 2. Apri il repository su GitHub e vai in **Settings** > **Pages**. In **Build and deployment**, imposta **Source** su **GitHub Actions**.
 3. Fai commit e push sul branch `main`. Il workflow **Publish Dashboard to GitHub Pages** pubblicherà automaticamente la pagina; puoi anche avviarlo dalla scheda **Actions** con **Run workflow**.
 4. Attendi il completamento del workflow. GitHub mostra l'indirizzo del sito nella pagina **Settings** > **Pages**; per un repository di progetto è normalmente `https://<nome-utente>.github.io/<nome-repository>/`.
