@@ -8,10 +8,10 @@ from import_directa_account import StatementRow as DirectaRow
 from import_directa_account import _make_transaction as make_directa_transaction
 from import_fineco_account import StatementRow as FinecoRow
 from import_fineco_account import _make_transaction as make_fineco_transaction
-from import_transaction_identity import content_reference
+from import_transaction_identity import content_fingerprint
 
 
-class ContentReferenceTests(unittest.TestCase):
+class ContentFingerprintTests(unittest.TestCase):
     def setUp(self) -> None:
         self.record = (
             "ABC",
@@ -23,28 +23,16 @@ class ContentReferenceTests(unittest.TestCase):
             Decimal("1.00"),
             Decimal("0"),
             Decimal("-21.00"),
-            "import_ref=old.csv:rows=10,11 | Ordine=123 | Acquisto ABC",
         )
 
-    def test_reference_ignores_source_row_numbers_and_order_row_metadata(self) -> None:
-        updated_record = self.record[:-1] + (
-            "import_ref=new.csv:rows=16,17 | "
-            "orders=Fineco Ordini.xlsx:rows=44,45 | "
-            "Ordine=123 | Acquisto ABC",
-        )
-
-        self.assertEqual(
-            content_reference(self.record), content_reference(updated_record)
-        )
-
-    def test_reference_changes_when_transaction_content_changes(self) -> None:
+    def test_fingerprint_changes_when_transaction_content_changes(self) -> None:
         changed_record = self.record[:7] + (Decimal("2"),) + self.record[8:]
 
         self.assertNotEqual(
-            content_reference(self.record), content_reference(changed_record)
+            content_fingerprint(self.record), content_fingerprint(changed_record)
         )
 
-    def test_reference_is_stable_for_equivalent_decimal_values(self) -> None:
+    def test_fingerprint_is_stable_for_equivalent_decimal_values(self) -> None:
         equivalent_record = (
             "ABC",
             "BUY",
@@ -55,14 +43,40 @@ class ContentReferenceTests(unittest.TestCase):
             Decimal("1"),
             Decimal("0.000"),
             Decimal("-21"),
-            "Acquisto ABC | Ordine=123 | import_ref=other.csv:rows=2,3",
         )
 
         self.assertEqual(
-            content_reference(self.record), content_reference(equivalent_record)
+            content_fingerprint(self.record), content_fingerprint(equivalent_record)
         )
 
-    def test_broker_import_references_ignore_source_row_numbers(self) -> None:
+    def test_fingerprint_rejects_notes_or_other_extra_fields(self) -> None:
+        with self.assertRaises(ValueError):
+            content_fingerprint(self.record + ("nota utente",))
+
+    def test_tax_fingerprint_uses_zero_gross_and_preserves_tax_amount(self) -> None:
+        from_file = (
+            None,
+            "TAX",
+            date(2026, 8, 11),
+            None,
+            None,
+            Decimal("5.00"),
+            Decimal("0"),
+            Decimal("5.00"),
+            Decimal("-5.00"),
+        )
+        normalized = from_file[:5] + (
+            Decimal("0"),
+            Decimal("0"),
+            Decimal("5"),
+            Decimal("-5"),
+        )
+
+        self.assertEqual(
+            content_fingerprint(from_file), content_fingerprint(normalized)
+        )
+
+    def test_broker_import_fingerprints_ignore_source_row_numbers(self) -> None:
         transaction_date = date(2026, 8, 11)
         amount = Decimal("50")
         degiro_references = []
@@ -88,7 +102,7 @@ class ContentReferenceTests(unittest.TestCase):
                     unit_price=None,
                     gross_amount=amount,
                     net_cash_amount=amount,
-                ).import_reference
+                ).import_fingerprint
             )
             directa_references.append(
                 make_directa_transaction(
@@ -113,7 +127,7 @@ class ContentReferenceTests(unittest.TestCase):
                     unit_price=None,
                     gross_amount=amount,
                     net_cash_amount=amount,
-                ).import_reference
+                ).import_fingerprint
             )
             fineco_references.append(
                 make_fineco_transaction(
@@ -135,7 +149,7 @@ class ContentReferenceTests(unittest.TestCase):
                     unit_price=None,
                     gross_amount=amount,
                     net_cash_amount=amount,
-                ).import_reference
+                ).import_fingerprint
             )
 
         self.assertEqual(degiro_references[0], degiro_references[1])

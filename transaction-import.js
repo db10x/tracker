@@ -22,7 +22,7 @@
         degiro: 'degiro_account_csv',
         directa: 'directa_account_csv',
         fineco: 'fineco_account_xlsx',
-        manual: 'manual'
+        manual: 'import manuale'
     };
     const emptyAmount = new Decimal(0);
     let supabaseClient;
@@ -210,33 +210,45 @@
         return value === null || value === undefined ? null : normalizedDecimal(value);
     }
 
+    function normalizedTransactionAmounts(row) {
+        let grossAmount = new Decimal(row.gross_amount || 0);
+        let fees = new Decimal(row.fees || 0);
+        let taxes = new Decimal(row.taxes || 0);
+        if (row.transaction_type === 'FEE') {
+            if (fees.isZero()) fees = grossAmount.abs();
+            grossAmount = emptyAmount;
+        } else if (row.transaction_type === 'TAX') {
+            if (taxes.isZero()) taxes = grossAmount.abs();
+            grossAmount = emptyAmount;
+        }
+        return { gross_amount: grossAmount, fees, taxes };
+    }
+
+    async function transactionFingerprint(row) {
+        const amounts = normalizedTransactionAmounts(row);
+        const hashRecord = [
+            row.ticker || null,
+            row.transaction_type,
+            row.transaction_date,
+            decimalValue(row.quantity),
+            decimalValue(row.unit_price),
+            normalizedDecimal(amounts.gross_amount),
+            normalizedDecimal(amounts.fees),
+            normalizedDecimal(amounts.taxes),
+            decimalValue(row.net_cash_amount)
+        ];
+        const encoded = new TextEncoder().encode(JSON.stringify(hashRecord));
+        if (!window.crypto || !crypto.subtle) {
+            throw new Error('Il browser non supporta la firma sicura richiesta per identificare le transazioni.');
+        }
+        const hash = await crypto.subtle.digest('SHA-256', encoded);
+        return `sha256:${Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')}`;
+    }
+
     async function makeTransaction(data) {
         validateTransaction(data, 'importazione');
         const noteParts = (data.noteParts || []).filter(Boolean);
-        let notes;
-        if (data.identity === false) {
-            notes = noteParts.length ? noteParts.join(' | ') : null;
-        } else {
-            const hashRecord = [
-                data.ticker || null,
-                data.transaction_type,
-                data.transaction_date,
-                decimalValue(data.quantity),
-                decimalValue(data.unit_price),
-                normalizedDecimal(data.gross_amount),
-                normalizedDecimal(data.fees || emptyAmount),
-                normalizedDecimal(data.taxes || emptyAmount),
-                decimalValue(data.net_cash_amount),
-                noteParts.flatMap(part => part.split(' | ').map(note => note.trim()).filter(Boolean)).sort()
-            ];
-            const encoded = new TextEncoder().encode(JSON.stringify(hashRecord));
-            if (!window.crypto || !crypto.subtle) {
-                throw new Error('Il browser non supporta la firma sicura richiesta per identificare le transazioni.');
-            }
-            const hash = await crypto.subtle.digest('SHA-256', encoded);
-            const reference = `sha256:${Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')}`;
-            notes = [`import_ref=${reference}`, ...noteParts].join(' | ');
-        }
+        const fingerprint = await transactionFingerprint(data);
         return {
             portfolio_id: Number(elements.portfolio.value),
             broker_id: Number(data.broker_id),
@@ -249,24 +261,25 @@
             fees: normalizedDecimal(data.fees || emptyAmount),
             taxes: normalizedDecimal(data.taxes || emptyAmount),
             net_cash_amount: decimalValue(data.net_cash_amount),
+            import_fingerprint: fingerprint,
             source: data.source,
-            notes
+            notes: noteParts.length ? noteParts.join(' | ') : null
         };
     }
 
     function makeBaseRecord(data, notes) {
+        const amounts = normalizedTransactionAmounts(data);
         return {
             transaction_date: data.transaction_date,
             transaction_type: data.transaction_type,
             ticker: data.ticker || null,
             quantity: data.quantity === null ? null : new Decimal(data.quantity),
             unit_price: data.unit_price === null ? null : new Decimal(data.unit_price),
-            gross_amount: new Decimal(data.gross_amount || 0),
-            fees: new Decimal(data.fees || 0),
-            taxes: new Decimal(data.taxes || 0),
+            gross_amount: amounts.gross_amount,
+            fees: amounts.fees,
+            taxes: amounts.taxes,
             net_cash_amount: data.net_cash_amount === null ? null : new Decimal(data.net_cash_amount),
             noteParts: notes,
-            identity: data.identity,
             source: data.source === undefined ? importSources[elements.format.value] : data.source,
             broker_id: data.broker_id || selectedBrokerId()
         };
@@ -337,7 +350,7 @@
         }
         const headers = [
             'ticker', 'transaction_type', 'transaction_date', 'quantity', 'unit_price',
-            'gross_amount', 'fees', 'taxes', 'net_cash_amount', 'source', 'notes'
+            'gross_amount', 'fees', 'taxes', 'net_cash_amount', 'notes'
         ];
         const actual = (sheet.rows[0] || []).map(value => value === null ? '' : String(value).trim());
         if (headers.some((name, index) => actual[index] !== name)) {
@@ -361,10 +374,9 @@
                 fees: parseDecimal(values[6], 'fees', line, { required: true, nonNegative: true }),
                 taxes: parseDecimal(values[7], 'taxes', line, { required: true, nonNegative: true }),
                 net_cash_amount: parseDecimal(values[8], 'net_cash_amount', line, { required: !['TRANSFER_IN', 'TRANSFER_OUT'].includes(type) }),
-                source: manualText(values[9], 'source', line),
+                source: importSources.manual,
                 broker_id: brokerId,
-                identity: false
-            }, [manualText(values[10], 'notes', line)].filter(Boolean));
+            }, [manualText(values[9], 'notes', line)].filter(Boolean));
             validateTransaction(row, line);
             result.push(await makeTransaction(row));
         }
@@ -880,18 +892,7 @@
     });
 
     function rowKey(row) {
-        const importReference = typeof row.notes === 'string' ? row.notes.match(/(?:^|\s\|\s)import_ref=([^|]+)/) : null;
-        if (row.source !== 'manual' && importReference) {
-            return JSON.stringify([row.portfolio_id, row.broker_id, row.source, importReference[1].trim()]);
-        }
-        const numericColumns = ['quantity', 'unit_price', 'gross_amount', 'fees', 'taxes', 'net_cash_amount'];
-        return JSON.stringify([
-            row.portfolio_id, row.broker_id, row.ticker, row.transaction_type, row.transaction_date,
-            ...numericColumns.map(column => row[column] === null || row[column] === undefined
-                ? null
-                : normalizedDecimal(row[column])),
-            row.source, row.notes
-        ]);
+        return JSON.stringify([row.portfolio_id, row.broker_id, row.import_fingerprint]);
     }
 
     async function getExistingRows(portfolioId, brokerId) {
@@ -900,7 +901,7 @@
         for (let offset = 0; ; offset += pageSize) {
             const { data, error } = await supabaseClient
                 .from('portfolio_transactions')
-                .select('portfolio_id, broker_id, ticker, transaction_type, transaction_date, quantity, unit_price, gross_amount, fees, taxes, net_cash_amount, source, notes')
+                .select('portfolio_id, broker_id, ticker, transaction_type, transaction_date, quantity, unit_price, gross_amount, fees, taxes, net_cash_amount, import_fingerprint')
                 .eq('portfolio_id', portfolioId)
                 .eq('broker_id', brokerId)
                 .range(offset, offset + pageSize - 1);
@@ -941,7 +942,14 @@
                         : await parseFineco(files[0], files[1], brokerId);
             const existing = await getExistingRows(portfolioId, brokerId);
             const existingCounts = new Map();
-            existing.forEach(row => existingCounts.set(rowKey(row), (existingCounts.get(rowKey(row)) || 0) + 1));
+            const existingKeys = await Promise.all(existing.map(async row => {
+                const normalizedCost = ['FEE', 'TAX'].includes(row.transaction_type);
+                const fingerprint = normalizedCost || !row.import_fingerprint
+                    ? await transactionFingerprint(row)
+                    : row.import_fingerprint;
+                return rowKey({ ...row, import_fingerprint: fingerprint });
+            }));
+            existingKeys.forEach(key => existingCounts.set(key, (existingCounts.get(key) || 0) + 1));
             pendingRows = parsed.rows.filter(row => {
                 const key = rowKey(row);
                 const count = existingCounts.get(key) || 0;

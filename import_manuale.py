@@ -10,10 +10,13 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from import_transaction_identity import content_fingerprint
+
 ROOT = Path(__file__).resolve().parent
 WORKSHEET_NAME = "portfolio_transactions"
 RULES_SHEET_NAME = "Regole_e_Valori"
 VALIDATION_COLUMN = "STATO_VALIDAZIONE"
+TRANSACTION_SOURCE = "import manuale"
 TRANSACTION_TYPES = {
     "BUY",
     "SELL",
@@ -48,10 +51,28 @@ DATABASE_COLUMNS = (
     "fees",
     "taxes",
     "net_cash_amount",
+    "import_fingerprint",
     "source",
     "notes",
 )
-WORKBOOK_HEADERS = DATABASE_COLUMNS + (VALIDATION_COLUMN,)
+WORKBOOK_DATA_HEADERS = (
+    "portfolio_id",
+    "broker_id",
+    "ticker",
+    "transaction_type",
+    "transaction_date",
+    "quantity",
+    "unit_price",
+    "gross_amount",
+    "fees",
+    "taxes",
+    "net_cash_amount",
+    "notes",
+)
+WORKBOOK_HEADERS = WORKBOOK_DATA_HEADERS + (VALIDATION_COLUMN,)
+LEGACY_WORKBOOK_HEADERS = (
+    WORKBOOK_DATA_HEADERS[:-1] + ("source", "notes", VALIDATION_COLUMN)
+)
 MAX_NUMERIC_VALUE = Decimal("1000000000000")
 MAX_DECIMAL_PLACES = 8
 
@@ -69,6 +90,7 @@ class Transaction:
     fees: Decimal
     taxes: Decimal
     net_cash_amount: Decimal | None
+    import_fingerprint: str
     source: str | None
     notes: str | None
 
@@ -195,7 +217,6 @@ def _build_transaction(values: tuple[object, ...], row_number: int) -> Transacti
         fees_value,
         taxes_value,
         net_cash_amount_value,
-        source_value,
         notes_value,
     ) = values
 
@@ -264,22 +285,46 @@ def _build_transaction(values: tuple[object, ...], row_number: int) -> Transacti
             f"alla riga {row_number}."
         )
 
+    portfolio_id = _parse_id(portfolio_id, "portfolio_id", row_number)
+    broker_id = _parse_id(broker_id, "broker_id", row_number)
+    transaction_date = _parse_transaction_date(transaction_date_value, row_number)
+    notes = _parse_text(notes_value, "notes", row_number)
+    if transaction_type == "FEE":
+        if fees == 0:
+            fees = abs(gross_amount)
+        gross_amount = Decimal(0)
+    elif transaction_type == "TAX":
+        if taxes == 0:
+            taxes = abs(gross_amount)
+        gross_amount = Decimal(0)
+    fingerprint = content_fingerprint(
+        (
+            ticker,
+            transaction_type,
+            transaction_date,
+            quantity,
+            unit_price,
+            gross_amount,
+            fees,
+            taxes,
+            net_cash_amount,
+        )
+    )
     return Transaction(
-        portfolio_id=_parse_id(portfolio_id, "portfolio_id", row_number),
-        broker_id=_parse_id(broker_id, "broker_id", row_number),
+        portfolio_id=portfolio_id,
+        broker_id=broker_id,
         ticker=ticker,
         transaction_type=transaction_type,
-        transaction_date=_parse_transaction_date(
-            transaction_date_value, row_number
-        ),
+        transaction_date=transaction_date,
         quantity=quantity,
         unit_price=unit_price,
         gross_amount=gross_amount,
         fees=fees,
         taxes=taxes,
         net_cash_amount=net_cash_amount,
-        source=_parse_text(source_value, "source", row_number),
-        notes=_parse_text(notes_value, "notes", row_number),
+        import_fingerprint=fingerprint,
+        source=TRANSACTION_SOURCE,
+        notes=notes,
     )
 
 
@@ -318,7 +363,8 @@ def read_transactions(workbook_path: Path) -> list[Transaction]:
             worksheet.cell(row=1, column=column).value
             for column in range(1, worksheet.max_column + 1)
         )
-        if headers != WORKBOOK_HEADERS:
+        legacy_source_column = headers == LEGACY_WORKBOOK_HEADERS
+        if headers != WORKBOOK_HEADERS and not legacy_source_column:
             raise ValueError(
                 "Le intestazioni del foglio portfolio_transactions non "
                 "corrispondono alla struttura attesa. Aggiornare insieme "
@@ -328,14 +374,18 @@ def read_transactions(workbook_path: Path) -> list[Transaction]:
         transactions = []
         for row_number, row in enumerate(
             worksheet.iter_rows(
-                min_row=3, max_col=len(WORKBOOK_HEADERS), values_only=True
+                min_row=3, max_col=len(headers), values_only=True
             ),
             start=3,
         ):
-            database_values = row[: len(DATABASE_COLUMNS)]
-            if all(_is_empty(value) for value in database_values):
+            workbook_values = (
+                row[: len(WORKBOOK_DATA_HEADERS) - 1] + (row[-2],)
+                if legacy_source_column
+                else row[: len(WORKBOOK_DATA_HEADERS)]
+            )
+            if all(_is_empty(value) for value in workbook_values):
                 continue
-            transactions.append(_build_transaction(database_values, row_number))
+            transactions.append(_build_transaction(workbook_values, row_number))
         return transactions
     finally:
         workbook.close()
@@ -381,19 +431,31 @@ def _validate_database_references(cursor, transactions: list[Transaction]) -> No
 
 def _existing_transactions(
     cursor, transactions: list[Transaction]
-) -> Counter[tuple[object, ...]]:
+) -> Counter[tuple[int, int, str]]:
     portfolio_ids = sorted({transaction.portfolio_id for transaction in transactions})
     broker_ids = sorted({transaction.broker_id for transaction in transactions})
-    columns = ", ".join(DATABASE_COLUMNS)
     cursor.execute(
         f"""
-        SELECT {columns}
+        SELECT portfolio_id, broker_id, import_fingerprint, ticker,
+               transaction_type, transaction_date, quantity, unit_price,
+               gross_amount, fees, taxes, net_cash_amount
         FROM public.portfolio_transactions
         WHERE portfolio_id = ANY(%s) AND broker_id = ANY(%s)
         """,
         (portfolio_ids, broker_ids),
     )
-    return Counter(tuple(row) for row in cursor.fetchall())
+    return Counter(
+        (
+            row[0],
+            row[1],
+            (
+                content_fingerprint(row[3:])
+                if row[4] in {"FEE", "TAX"}
+                else row[2] or content_fingerprint(row[3:])
+            ),
+        )
+        for row in cursor.fetchall()
+    )
 
 
 def import_transactions(
@@ -418,12 +480,16 @@ def import_transactions(
                 pending = []
                 already_imported = 0
                 for transaction in transactions:
-                    values = transaction.database_values()
-                    if existing[values]:
-                        existing[values] -= 1
+                    key = (
+                        transaction.portfolio_id,
+                        transaction.broker_id,
+                        transaction.import_fingerprint,
+                    )
+                    if existing[key]:
+                        existing[key] -= 1
                         already_imported += 1
                     else:
-                        pending.append(values)
+                        pending.append(transaction.database_values())
                 if pending:
                     placeholders = ", ".join(["%s"] * len(DATABASE_COLUMNS))
                     cursor.executemany(

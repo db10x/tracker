@@ -11,7 +11,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from instruments_db import load_instrument_mappings, load_psycopg2
-from import_transaction_identity import content_reference
+from import_transaction_identity import content_fingerprint
 
 ROOT = Path(__file__).resolve().parent
 TRANSACTION_SOURCE = "degiro_account_csv"
@@ -45,7 +45,7 @@ class Transaction:
     fees: Decimal
     taxes: Decimal
     net_cash_amount: Decimal | None
-    import_reference: str
+    import_fingerprint: str
     notes: str
     source_rows: tuple[int, ...]
 
@@ -205,10 +205,8 @@ def _make_transaction(
         fees,
         taxes,
         net_cash_amount,
-        " | ".join(details),
     )
-    reference = content_reference(content)
-    details.insert(0, f"import_ref={reference}")
+    fingerprint = content_fingerprint(content)
     return Transaction(
         transaction_date=transaction_date,
         transaction_type=transaction_type,
@@ -219,7 +217,7 @@ def _make_transaction(
         fees=fees,
         taxes=taxes,
         net_cash_amount=net_cash_amount,
-        import_reference=reference,
+        import_fingerprint=fingerprint,
         notes=" | ".join(details),
         source_rows=source_rows,
     )
@@ -501,6 +499,7 @@ def _transaction_values(
         transaction.fees,
         transaction.taxes,
         transaction.net_cash_amount,
+        transaction.import_fingerprint,
         TRANSACTION_SOURCE,
         transaction.notes,
     )
@@ -546,14 +545,19 @@ def _validate_database_targets(
 def _existing_transactions(cursor, portfolio_id: int, broker_id: int):
     cursor.execute(
         """
-        SELECT ticker, transaction_type, transaction_date, quantity, unit_price,
-               gross_amount, fees, taxes, net_cash_amount, notes
+        SELECT import_fingerprint, ticker, transaction_type, transaction_date,
+               quantity, unit_price, gross_amount, fees, taxes, net_cash_amount
         FROM public.portfolio_transactions
-        WHERE portfolio_id = %s AND broker_id = %s AND source = %s
+        WHERE portfolio_id = %s AND broker_id = %s
         """,
-        (portfolio_id, broker_id, TRANSACTION_SOURCE),
+        (portfolio_id, broker_id),
     )
-    return Counter(content_reference(record) for record in cursor.fetchall())
+    return Counter(
+        content_fingerprint(row[1:])
+        if row[2] in {"FEE", "TAX"}
+        else row[0] or content_fingerprint(row[1:])
+        for row in cursor.fetchall()
+    )
 
 
 def import_transactions(
@@ -573,7 +577,7 @@ def import_transactions(
                 pending = []
                 already_imported = 0
                 for transaction in transactions:
-                    reference = transaction.import_reference
+                    reference = transaction.import_fingerprint
                     if existing[reference]:
                         existing[reference] -= 1
                         already_imported += 1
@@ -588,9 +592,10 @@ def import_transactions(
                         INSERT INTO public.portfolio_transactions (
                             portfolio_id, broker_id, ticker, transaction_type,
                             transaction_date, quantity, unit_price, gross_amount,
-                            fees, taxes, net_cash_amount, source, notes
+                            fees, taxes, net_cash_amount, import_fingerprint,
+                            source, notes
                         )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         pending,
                     )
