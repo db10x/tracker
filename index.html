@@ -303,6 +303,121 @@
             gap: 18px;
         }
 
+        .performance-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.75fr) minmax(330px, .9fr);
+            align-items: stretch;
+            gap: 18px;
+        }
+        .performance-grid.is-expanded { grid-template-columns: minmax(0, 1fr); }
+        .performance-grid.is-expanded .performance-chart-panel { display: none; }
+        .performance-grid.is-expanded .performance-panel { min-height: 0; }
+        .performance-toolbar {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 8px;
+        }
+        .performance-toolbar-buttons {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            width: 100%;
+        }
+        .performance-filter-controls {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            align-items: end;
+            gap: 7px;
+            width: 100%;
+        }
+        .performance-filter { display: flex; flex-direction: column; gap: 3px; color: var(--faint); font-size: 9px; line-height: 1.1; }
+        .performance-filter-controls select {
+            width: 100%;
+            min-width: 0;
+            min-height: 30px;
+            max-width: none;
+            padding: 4px 7px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--surface);
+            color: var(--text);
+            font-size: 10px;
+        }
+        .performance-select-all {
+            min-height: 30px;
+            padding: 0 9px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface-raised);
+            color: var(--muted);
+            cursor: pointer;
+            font-size: 10px;
+            font-weight: 600;
+        }
+        .performance-table-scroll { flex: 1; min-height: 0; overflow: auto; }
+        .performance-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+        .performance-table th, .performance-table td {
+            padding: 8px 7px;
+            border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+            text-align: left;
+            white-space: nowrap;
+        }
+        .performance-table thead { position: sticky; top: 0; z-index: 1; background: var(--surface-raised); }
+        .performance-table th { color: var(--faint); font-size: 9px; letter-spacing: .04em; }
+        .performance-table td.numeric-cell, .performance-table th.numeric-cell {
+            text-align: right;
+            font-family: "SFMono-Regular", Consolas, monospace;
+        }
+        .performance-table .performance-expanded-only { display: none; }
+        .performance-grid.is-expanded .performance-table { min-width: 1180px; }
+        .performance-grid.is-expanded .performance-table .performance-expanded-only { display: table-cell; }
+        .performance-table td.performance-type-cell,
+        .performance-table td.performance-compartment-cell { color: var(--muted); font-size: 10px; }
+        .performance-table tbody tr.performance-selectable-row {
+            cursor: pointer;
+            transition: background .16s ease;
+        }
+        .performance-table tbody tr.performance-selectable-row:hover {
+            background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+        }
+        .performance-table tbody tr.performance-selectable-row.is-selected { background: color-mix(in srgb, var(--asset-color, var(--accent)) 9%, transparent); }
+        .performance-table tbody tr.is-selected td:first-child { border-left: 2px solid var(--asset-color, var(--accent)); }
+        .performance-ticker-cell { display: flex; align-items: center; gap: 7px; }
+        .performance-ticker-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; }
+        .performance-ticker-button {
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: var(--text);
+            cursor: pointer;
+            font: inherit;
+        }
+        .performance-quantity { display: block; margin: 3px 0 0 14px; color: var(--faint); font-family: "SFMono-Regular", Consolas, monospace; font-size: 9px; }
+        .performance-sort {
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: inherit;
+            cursor: pointer;
+            font: inherit;
+            text-align: inherit;
+        }
+        .performance-sort:hover { color: var(--accent); }
+        .performance-sort-indicator { display: inline-block; min-width: 8px; margin-left: 2px; color: var(--accent); }
+        .performance-status { margin: 8px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
+        .performance-status.is-error { color: var(--negative); }
+        .performance-status[hidden] { display: none; }
+        #performance-chart { width: 100% !important; height: 100% !important; }
+        .performance-cost-legend { display: inline-flex; align-items: center; gap: 5px; }
+        .performance-cost-legend::before {
+            width: 15px;
+            border-top: 2px dashed var(--muted);
+            content: "";
+        }
+        #performance-chart-caption { display: flex; flex-wrap: wrap; gap: 6px; }
+        .performance-caption-value { font-weight: 700; }
+
         .transactions-page { display: flex; flex-direction: column; }
         .transactions-page[hidden] { display: none; }
         .transaction-import-page { display: flex; flex-direction: column; gap: 10px; }
@@ -477,6 +592,7 @@
         }
 
         .chart-toolbar { flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 4px 0 8px; }
+        .chart-range-groups { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
         .toolbar-group { flex-wrap: wrap; gap: 5px; }
         .chart-display-controls {
             min-width: 0;
@@ -1069,8 +1185,11 @@
             .nav-button { width: auto; min-width: 0; }
             .page-content { width: 100%; }
             .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+            .performance-grid { grid-template-columns: minmax(0, 1fr); }
             .chart-panel, .assets-panel { min-height: 0; }
             .assets-panel { max-height: 580px; }
+            .performance-chart-panel, .performance-panel { min-height: 0; }
+            .performance-panel { max-height: 580px; }
             #asset-list { min-height: 280px; }
             .transactions-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
             .transactions-panel { min-height: 0; }
@@ -1129,6 +1248,9 @@
             .compact-filter { font-size: 8px; }
             .compact-filter select { width: 92px; max-width: 25vw; font-size: 9px; }
             .chart-wrap { min-height: 300px; padding: 8px 4px; }
+            .performance-filter-controls { width: 100%; }
+            .performance-filter { min-width: 0; }
+            .performance-filter-controls select { max-width: none; padding-right: 3px; padding-left: 4px; font-size: 9px; }
         }
 
         @media (max-width: 700px) {
@@ -1167,10 +1289,10 @@
                 padding: 16px 0;
             }
 
-            .dashboard-page, .transactions-page, .transaction-import-page { flex: 1; min-height: 0; }
-            .dashboard-grid, .transactions-grid { flex: 1; min-height: 0; }
+            .dashboard-page, .performance-page, .transactions-page, .transaction-import-page { flex: 1; min-height: 0; }
+            .dashboard-grid, .performance-grid, .transactions-grid { flex: 1; min-height: 0; }
             .transaction-import-results { flex: 1; }
-            .chart-panel, .assets-panel { height: 100%; min-height: 0; }
+            .chart-panel, .assets-panel, .performance-chart-panel, .performance-panel { height: 100%; min-height: 0; }
             .chart-wrap { min-height: 0; }
             #asset-list { min-height: 0; }
         }
@@ -1288,6 +1410,13 @@
                     </svg>
                     <span class="nav-label">Panoramica</span>
                 </button>
+                <button class="nav-button" type="button" data-page-target="portfolio-performance" aria-label="Andamento Portafoglio" aria-controls="portfolio-performance-page">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                        <path d="M3 18h18M5 15l4-5 4 3 6-8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                        <path d="M15 5h4v4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                    </svg>
+                    <span class="nav-label">Andamento Portafoglio</span>
+                </button>
                 <button class="nav-button" type="button" data-page-target="transactions" aria-label="Transazioni" aria-controls="transactions-page">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
                         <path d="M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-8 3v4" stroke-width="1.7" stroke-linecap="round"></path>
@@ -1308,11 +1437,14 @@
         <div id="dashboard-grid" class="dashboard-grid">
             <section class="panel chart-panel" aria-label="Grafico storico dei titoli">
                 <div class="chart-toolbar">
-                    <div class="toolbar-group" role="group" aria-label="Intervallo del grafico">
-                        <button class="range-button" type="button" data-range="1m" aria-pressed="false" disabled>1M</button>
-                        <button class="range-button" type="button" data-range="1y" aria-pressed="false" disabled>1A</button>
-                        <button class="range-button" type="button" data-range="ytd" aria-pressed="false" disabled>YTD</button>
-                        <button class="range-button" type="button" data-range="all" aria-pressed="true" disabled>Tutto</button>
+                    <div class="chart-range-groups">
+                        <div class="toolbar-group" role="group" aria-label="Intervallo del grafico">
+                            <button class="range-button" type="button" data-range="1m" aria-pressed="false" disabled>1M</button>
+                            <button class="range-button" type="button" data-range="1y" aria-pressed="false" disabled>1A</button>
+                            <button class="range-button" type="button" data-range="ytd" aria-pressed="false" disabled>YTD</button>
+                            <button class="range-button" type="button" data-range="all" aria-pressed="true" disabled>Tutto</button>
+                        </div>
+                        <div id="chart-year-ranges" class="toolbar-group" role="group" aria-label="Intervallo annuale"></div>
                     </div>
                     <div class="chart-display-controls">
                         <div class="mode-switch" role="group" aria-label="Modalità di visualizzazione">
@@ -1399,6 +1531,99 @@
                 </div>
             </section>
         </div>
+        </section>
+        <section id="portfolio-performance-page" class="page-view performance-page dashboard-page" data-page-view aria-label="Andamento del portafoglio" hidden>
+            <div id="performance-grid" class="performance-grid">
+                <section id="performance-chart-panel" class="panel chart-panel performance-chart-panel" aria-label="Andamento del valore di mercato">
+                    <div class="chart-toolbar">
+                        <div class="chart-range-groups">
+                            <div class="toolbar-group" role="group" aria-label="Intervallo del grafico di portafoglio">
+                                <button class="range-button" type="button" data-performance-range="1m" aria-pressed="false" disabled>1M</button>
+                                <button class="range-button" type="button" data-performance-range="1y" aria-pressed="false" disabled>1A</button>
+                                <button class="range-button" type="button" data-performance-range="ytd" aria-pressed="false" disabled>YTD</button>
+                                <button class="range-button" type="button" data-performance-range="all" aria-pressed="true" disabled>Tutto</button>
+                            </div>
+                            <div id="performance-year-ranges" class="toolbar-group" role="group" aria-label="Intervallo annuale"></div>
+                        </div>
+                        <div class="chart-display-controls">
+                            <div class="mode-switch" role="group" aria-label="Modalità del grafico di portafoglio">
+                                <button id="performance-mode-absolute" class="mode-button" type="button" aria-pressed="true" disabled>Valore (€)</button>
+                                <button id="performance-mode-pnl" class="mode-button" type="button" aria-pressed="false" disabled>P/L (€)</button>
+                            </div>
+                            <button id="performance-mode-total-return" class="mode-button total-return-button" type="button" aria-pressed="false" title="Adegua l'andamento agli incassi effettivi" disabled>Total return</button>
+                            <button id="performance-toggle-purchases" class="mode-button purchase-toggle-button" type="button" aria-pressed="true" title="Nascondi gli acquisti sul grafico" disabled>Acquisti</button>
+                            <button id="performance-fullscreen" class="fullscreen-button" type="button"
+                                aria-label="Visualizza il grafico di portafoglio a schermo intero" title="Schermo intero" aria-pressed="false">
+                                <svg class="fullscreen-enter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3M8 8 4 4m12 4 4-4M8 16l-4 4m12-4 4 4"
+                                        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                                </svg>
+                                <svg class="fullscreen-exit-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                                    <path d="m3 3 6 6m0-6v6H3m18-6-6 6m0-6v6h6M3 21l6-6m0 6v-6H3m18 6-6-6m0 6v-6h6"
+                                        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="chart-caption">
+                        <div id="performance-chart-caption" aria-label="Valori visualizzati nel grafico"></div>
+                    </div>
+                    <div class="chart-wrap">
+                        <canvas id="performance-chart" role="img" aria-label="Andamento storico del valore di mercato e del costo di acquisto"></canvas>
+                        <div id="performance-chart-empty" class="chart-empty">Seleziona almeno un ticker dalla tabella per visualizzare il grafico.</div>
+                        <div id="performance-tooltip" class="dividend-tooltip" role="tooltip" hidden></div>
+                    </div>
+                    <p id="performance-chart-status" class="performance-status" role="status" aria-live="polite" hidden></p>
+                </section>
+                <section class="panel assets-panel performance-panel" aria-label="Posizioni ricostruite dalle transazioni">
+                    <div class="assets-toolbar performance-toolbar">
+                        <div class="performance-toolbar-buttons">
+                            <button id="performance-select-visible" class="performance-select-all" type="button" disabled>Seleziona tutti</button>
+                            <button id="performance-toggle-expanded" class="expand-table-button" type="button"
+                                aria-controls="performance-grid" aria-pressed="false">Espandi tabella</button>
+                        </div>
+                        <div class="performance-filter-controls" role="group" aria-label="Filtri della tabella andamento">
+                            <label class="performance-filter" for="performance-broker-filter">Intermediario
+                                <select id="performance-broker-filter" aria-label="Filtra per intermediario">
+                                    <option value="">Tutti gli intermediari</option>
+                                </select>
+                            </label>
+                            <label class="performance-filter" for="performance-type-filter">Tipo
+                                <select id="performance-type-filter" aria-label="Filtra per tipo">
+                                    <option value="">Tutti i tipi</option>
+                                </select>
+                            </label>
+                            <label class="performance-filter" for="performance-compartment-filter">Comparto
+                                <select id="performance-compartment-filter" aria-label="Filtra per comparto">
+                                    <option value="">Tutti i comparti</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="performance-table-scroll">
+                        <table class="performance-table">
+                            <thead>
+                                <tr>
+                                    <th><button class="performance-sort" type="button" data-performance-sort="ticker">Ticker</button></th>
+                                    <th class="performance-expanded-only">Tipo</th>
+                                    <th class="performance-expanded-only">Comparto</th>
+                                    <th class="numeric-cell performance-expanded-only"><button class="performance-sort" type="button" data-performance-sort="acquisitionCost">Costo di Acquisto</button></th>
+                                    <th class="numeric-cell"><button class="performance-sort" type="button" data-performance-sort="marketValue">Valore di mercato</button></th>
+                                    <th class="numeric-cell performance-expanded-only"><button class="performance-sort" type="button" data-performance-sort="dividends">Cedole</button></th>
+                                    <th class="numeric-cell performance-expanded-only"><button class="performance-sort" type="button" data-performance-sort="saleProceeds">Incasso vendite</button></th>
+                                    <th class="numeric-cell"><button class="performance-sort" type="button" data-performance-sort="totalPL">P/L Totale [€]</button></th>
+                                    <th class="numeric-cell"><button class="performance-sort" type="button" data-performance-sort="totalPLPercent">P/L Totale [%]</button></th>
+                                    <th class="numeric-cell performance-expanded-only"><button class="performance-sort" type="button" data-performance-sort="tir">TIR [%]</button></th>
+                                </tr>
+                            </thead>
+                            <tbody id="performance-table-rows">
+                                <tr><td class="table-empty" colspan="10">Seleziona un portafoglio per ricostruire le posizioni.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p id="performance-status" class="performance-status" role="status" aria-live="polite" hidden></p>
+                </section>
+            </div>
         </section>
         <section id="transactions-page" class="page-view transactions-page" data-page-view aria-label="Transazioni del portafoglio" hidden>
             <p id="transactions-status" class="load-status" role="status" aria-live="polite" hidden></p>
@@ -1569,6 +1794,8 @@
             </form>
         </dialog>
 
+    <script src="portfolio-accounting.js"></script>
+    <script src="portfolio-performance.js"></script>
     <script src="transaction-import.js"></script>
     <script>
         const SUPABASE_URL = 'https://wbwwjwfhgvrwtoaitleh.supabase.co';
@@ -1715,6 +1942,12 @@
             if (range === 'all') return visibleRange;
 
             const labels = chartInstance.data.labels;
+            if (range.startsWith('year:')) {
+                const year = range.slice(5);
+                const min = labels.indexOf(`${year}-01-01`);
+                const max = labels.indexOf(`${year}-12-31`);
+                return min >= 0 && max >= 0 ? { min, max } : null;
+            }
             const lastDate = new Date(`${labels[visibleRange.max]}T00:00:00Z`);
             let startDate;
             if (range === '1m') {
@@ -1753,9 +1986,25 @@
         }
 
         function updateRangeButtons() {
-            document.querySelectorAll('[data-range]').forEach(button => {
-                button.setAttribute('aria-pressed', String(button.dataset.range === selectedRange));
+            document.querySelectorAll('[data-range], [data-range-year]').forEach(button => {
+                const range = button.dataset.range || `year:${button.dataset.rangeYear}`;
+                button.setAttribute('aria-pressed', String(range === selectedRange));
                 button.disabled = !chartInstance;
+            });
+        }
+
+        function updateYearRangeButtons(years) {
+            const container = document.getElementById('chart-year-ranges');
+            container.replaceChildren();
+            [...new Set(years)].sort().forEach(year => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'range-button';
+                button.dataset.rangeYear = year;
+                button.textContent = year.slice(-2);
+                button.setAttribute('aria-label', `Visualizza l'anno ${year}`);
+                button.addEventListener('click', () => setChartRange(`year:${year}`));
+                container.appendChild(button);
             });
         }
 
@@ -2071,6 +2320,7 @@
                 return;
             }
 
+            portfolioPerformanceController.invalidate(portfolioId);
             const wasCached = getCachedPortfolioData(portfolioId) !== null;
             const currentPortfolioData = activePortfolioId === portfolioId
                 ? activePortfolioData
@@ -2395,6 +2645,7 @@
             const chartTickers = [...new Set(records.map(record => record.ticker))].sort((a, b) => a.localeCompare(b, 'it'));
             if (chartTickers.length === 0) {
                 selectedTickers = new Set();
+                updateYearRangeButtons([]);
                 renderAssetList();
                 document.getElementById('chart-empty').hidden = false;
                 document.querySelectorAll('[data-range], .mode-button').forEach(button => { button.disabled = true; });
@@ -2403,10 +2654,13 @@
             }
 
             const recordedDates = [...new Set(records.map(record => record.date))].sort();
+            updateYearRangeButtons([...new Set(recordedDates.map(date => date.slice(0, 4)))]);
             const dates = [];
             const dateIndexes = new Map();
-            const currentDate = new Date(`${recordedDates[0]}T00:00:00Z`);
-            const lastDate = new Date(`${recordedDates[recordedDates.length - 1]}T00:00:00Z`);
+            const firstYear = Number(recordedDates[0].slice(0, 4));
+            const lastYear = Number(recordedDates[recordedDates.length - 1].slice(0, 4));
+            const currentDate = new Date(Date.UTC(firstYear, 0, 1));
+            const lastDate = new Date(Date.UTC(lastYear, 11, 31));
             while (currentDate <= lastDate) {
                 const date = currentDate.toISOString().slice(0, 10);
                 dateIndexes.set(date, dates.length);
@@ -3231,7 +3485,7 @@
                 instrumentCompartments,
                 manualPriceEligibility
             );
-            renderPortfolioMetrics(summaries);
+            if (activePage !== 'portfolio-performance') renderPortfolioMetrics(summaries);
             selectedTickers = new Set();
             const firstTickerWithPrices = summaries.find(summary => Number.isFinite(summary.price));
             if (firstTickerWithPrices) selectedTickers.add(firstTickerWithPrices.ticker);
@@ -3381,6 +3635,9 @@
             select.addEventListener('change', event => {
                 handlePortfolioChange(event.target.value);
                 if (activePage === 'transactions') loadPortfolioTransactions(event.target.value);
+                if (activePage === 'portfolio-performance') {
+                    portfolioPerformanceController.portfolioChanged(event.target.value);
+                }
             });
             select.value = String(portfolios[0].id);
             await handlePortfolioChange(select.value);
@@ -3392,11 +3649,13 @@
                 activePage = nextPage;
                 const targetPageId = {
                     overview: 'dashboard-page',
+                    'portfolio-performance': 'portfolio-performance-page',
                     transactions: 'transactions-page',
                     'transaction-import': 'transaction-import-page'
                 }[nextPage];
                 document.getElementById('brand-caption').textContent = {
                     overview: 'Panoramica del portafoglio',
+                    'portfolio-performance': 'Andamento Portafoglio',
                     transactions: 'Transazioni e liquidità',
                     'transaction-import': 'Importazione transazioni'
                 }[nextPage];
@@ -3412,9 +3671,21 @@
                 });
 
                 if (nextPage === 'transactions') {
+                    portfolioPerformanceController.deactivate();
+                    renderPortfolioMetrics(summaries);
                     loadPortfolioTransactions(document.getElementById('portfolio-select').value);
+                } else if (nextPage === 'portfolio-performance') {
+                    portfolioPerformanceController.activate(document.getElementById('portfolio-select').value);
                 } else if (chartInstance) {
+                    portfolioPerformanceController.deactivate();
+                    renderPortfolioMetrics(summaries);
                     requestAnimationFrame(() => chartInstance.resize());
+                } else {
+                    portfolioPerformanceController.deactivate();
+                    renderPortfolioMetrics(summaries);
+                }
+                if (nextPage === 'portfolio-performance') {
+                    requestAnimationFrame(() => portfolioPerformanceController.resize());
                 }
             });
         });
@@ -3424,6 +3695,7 @@
             transactionDataCache.delete(String(portfolioId));
             if (String(activePortfolioId) === String(portfolioId)) handlePortfolioChange(portfolioId);
             if (activePage === 'transactions') loadPortfolioTransactions(portfolioId);
+            portfolioPerformanceController.invalidate(portfolioId);
         };
 
         const appLayout = document.querySelector('.app-layout');
@@ -3571,12 +3843,23 @@
                 console.error('Impossibile salvare il tema selezionato:', error);
             }
             updateChartTheme();
+            portfolioPerformanceController.updateTheme();
         });
 
         document.getElementById('theme-toggle').setAttribute(
             'aria-label',
             `Attiva tema ${isDarkTheme() ? 'chiaro' : 'scuro'}`
         );
+
+        const portfolioPerformanceController = window.createPortfolioPerformanceController({
+            supabaseClient,
+            numberFormat,
+            quantityFormat,
+            seriesColors,
+            isDarkTheme,
+            fetchPrices: fetchPagedPrices,
+            transactionCache: transactionDataCache
+        });
 
         let signingOut = false;
         const loginForm = document.getElementById('login-form');

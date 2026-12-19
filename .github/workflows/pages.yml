@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir _site
           mkdir -p _site/import
-          cp index.html transaction-import.js _site/
+          cp index.html portfolio-accounting.js portfolio-performance.js transaction-import.js _site/
           cp import/import_manuale_web.xlsx _site/import/
 
       - name: Upload Pages artifact
