@@ -499,9 +499,57 @@
             color: var(--text);
             font: inherit;
         }
+        .holdings-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .holdings-toolbar .transaction-filters { margin-top: 0; }
+        .table-checkbox-filter {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            color: var(--muted);
+            font-size: 10px;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+        .table-checkbox-filter input {
+            margin: 0;
+            accent-color: var(--accent);
+        }
+        .holdings-select-all {
+            min-height: 30px;
+            padding: 0 9px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface-raised);
+            color: var(--muted);
+            cursor: pointer;
+            font-size: 10px;
+            font-weight: 600;
+        }
+        .holdings-ticker-select {
+            font-weight: 700;
+        }
+        .holdings-table tbody tr[data-ticker] {
+            cursor: pointer;
+            transition: background .16s ease;
+        }
+        .holdings-table tbody tr[data-ticker]:hover {
+            background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+        }
+        .holdings-table tbody tr[data-ticker].is-selected {
+            background: color-mix(in srgb, var(--accent) 7%, transparent);
+        }
+        .holdings-table tbody tr[data-ticker].is-selected:hover {
+            background: color-mix(in srgb, var(--accent) 13%, var(--surface-raised));
+        }
         .transactions-grid {
             display: grid;
-            grid-template-columns: minmax(0, 1.65fr) minmax(300px, .85fr);
+            grid-template-columns: minmax(0, 1.65fr) minmax(360px, .82fr);
             grid-template-rows: minmax(0, 1fr);
             align-items: stretch;
             min-height: 0;
@@ -511,34 +559,46 @@
         .transactions-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 18px; }
         .table-scroll { flex: 1; min-height: 0; width: 100%; margin-top: 14px; overflow: auto; }
         .data-table { width: 100%; border-collapse: collapse; font-size: 11px; }
-        .transactions-table { min-width: 850px; }
+        .transactions-table { min-width: 790px; table-layout: fixed; }
+        .transactions-table th,
+        .transactions-table td { padding-right: 8px; padding-left: 8px; }
+        .transactions-table th:nth-child(1),
+        .transactions-table td:nth-child(1) { width: 10%; }
+        .transactions-table th:nth-child(2),
+        .transactions-table td:nth-child(2) { width: 9%; }
+        .transactions-table th:nth-child(3),
+        .transactions-table td:nth-child(3) { width: 8%; }
         .transactions-table th:nth-child(4),
-        .transactions-table td:nth-child(4),
+        .transactions-table td:nth-child(4) { width: 8%; }
+        .transactions-table th:nth-child(5),
+        .transactions-table td:nth-child(5) { width: 9%; }
+        .transactions-table th:nth-child(6),
+        .transactions-table td:nth-child(6) { width: 13%; }
         .transactions-table th:nth-child(7),
-        .transactions-table td:nth-child(7) {
-            width: 1%;
-            padding-right: 2px;
-            padding-left: 2px;
-        }
-        .transactions-table th:nth-child(4) .table-sort-button,
-        .transactions-table th:nth-child(7) .table-sort-button {
-            gap: 0;
-        }
-        .transactions-table th:nth-child(4) .table-sort-indicator,
-        .transactions-table th:nth-child(7) .table-sort-indicator {
-            min-width: 0;
-        }
-        .transactions-table td:nth-child(4),
-        .transactions-table td:nth-child(7) {
-            font-size: inherit;
-        }
+        .transactions-table td:nth-child(7) { width: 11%; }
+        .transactions-table th:nth-child(8),
+        .transactions-table td:nth-child(8) { width: 8%; }
         .transactions-table th:nth-child(9),
-        .transactions-table td:nth-child(9) {
-            width: 1%;
-            padding-right: 4px;
-            padding-left: 4px;
+        .transactions-table td:nth-child(9) { width: 12%; }
+        .transactions-table th:nth-child(10),
+        .transactions-table td:nth-child(10) { width: 12%; }
+        .holdings-table { min-width: 430px; table-layout: fixed; }
+        .holdings-table th,
+        .holdings-table td { white-space: nowrap; }
+        .holdings-table th:nth-child(2),
+        .holdings-table td:nth-child(2) { white-space: normal; }
+        .holdings-table td:nth-child(2) .transaction-description {
+            max-width: 150px;
+            white-space: normal;
         }
-        .holdings-table { min-width: 440px; }
+        .holdings-table th:nth-child(1),
+        .holdings-table td:nth-child(1) { width: 23%; }
+        .holdings-table th:nth-child(2),
+        .holdings-table td:nth-child(2) { width: 27%; }
+        .holdings-table th:nth-child(3),
+        .holdings-table td:nth-child(3) { width: 18%; }
+        .holdings-table th:nth-child(4),
+        .holdings-table td:nth-child(4) { width: 32%; }
         .data-table th, .data-table td {
             padding: 10px 9px;
             border-bottom: 1px solid var(--border);
@@ -575,6 +635,11 @@
         .table-empty { padding: 20px !important; color: var(--muted) !important; text-align: center !important; }
         .cash-available-row th, .cash-available-row td { border-top: 1px solid var(--border); border-bottom: 0; font-weight: 400; }
         .cash-available-row th { color: var(--muted); font-size: 9px; }
+        .holdings-total-row th, .holdings-total-row td {
+            border-top: 2px solid var(--border);
+            border-bottom: 0;
+            font-weight: 700;
+        }
 
         .panel { min-width: 0; padding: 19px; }
         .chart-panel, .assets-panel { min-height: 620px; display: flex; flex-direction: column; }
@@ -1638,17 +1703,10 @@
                                     <option value="">Tutti i tipi</option>
                                 </select>
                             </label>
-                            <label class="transaction-filter" for="transaction-ticker-filter">
-                                Titolo
-                                <select id="transaction-ticker-filter" aria-label="Filtra transazioni per titolo">
-                                    <option value="">Tutti i titoli</option>
-                                </select>
-                            </label>
-                            <label class="transaction-filter" for="transaction-broker-filter">
-                                Intermediario
-                                <select id="transaction-broker-filter" aria-label="Filtra transazioni per intermediario">
-                                    <option value="">Tutti gli intermediari</option>
-                                </select>
+                            <label class="table-checkbox-filter" for="show-unassociated-transactions">
+                                <input id="show-unassociated-transactions" type="checkbox" checked
+                                    aria-label="Mostra transazioni non associate a un titolo">
+                                Senza titolo
                             </label>
                         </div>
                     </div>
@@ -1674,24 +1732,42 @@
                         </table>
                     </div>
                 </section>
-                <section class="panel transactions-panel" aria-labelledby="holdings-title">
-                    <h3 id="holdings-title">Titoli e liquidità</h3>
+                <section class="panel transactions-panel" aria-label="Titoli e liquidità">
+                    <div class="holdings-toolbar">
+                        <div class="transaction-filters" aria-label="Filtri titoli e transazioni">
+                            <label class="transaction-filter" for="transaction-broker-filter">
+                                Intermediario
+                                <select id="transaction-broker-filter" aria-label="Filtra transazioni per intermediario">
+                                    <option value="">Tutti gli intermediari</option>
+                                </select>
+                            </label>
+                            <label class="table-checkbox-filter" for="show-zero-holdings">
+                                <input id="show-zero-holdings" type="checkbox" checked>
+                                Mostra quantità zero
+                            </label>
+                            <button id="holdings-select-all" class="holdings-select-all" type="button" disabled>
+                                Seleziona tutti
+                            </button>
+                        </div>
+                    </div>
                     <div class="table-scroll">
                         <table class="data-table holdings-table">
                             <thead>
                                 <tr>
                                     <th scope="col"><button class="table-sort-button" type="button" data-holding-sort="broker" aria-sort="ascending">Intermediario<span class="table-sort-indicator" aria-hidden="true">↑</span></button></th>
                                     <th scope="col"><button class="table-sort-button" type="button" data-holding-sort="ticker" aria-sort="none">Titolo<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
-                                    <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-holding-sort="quantity" aria-sort="none">Quantità attuale<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                    <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-holding-sort="quantity" aria-sort="none">Quantità<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
+                                    <th scope="col" class="numeric-cell"><button class="table-sort-button" type="button" data-holding-sort="marketValue" aria-sort="none">Valore<span class="table-sort-indicator" aria-hidden="true"></span></button></th>
                                 </tr>
                             </thead>
                             <tbody id="holding-rows">
-                                <tr><td class="table-empty" colspan="3">Seleziona un portafoglio per calcolare le posizioni.</td></tr>
+                                <tr><td class="table-empty" colspan="4">Seleziona un portafoglio per calcolare le posizioni.</td></tr>
                             </tbody>
                             <tfoot id="cash-rows">
                                 <tr class="cash-available-row">
                                     <th scope="row">—</th>
                                     <th scope="row">Cash disponibile</th>
+                                    <td class="numeric-cell">—</td>
                                     <td class="numeric-cell">—</td>
                                 </tr>
                             </tfoot>
@@ -1820,6 +1896,9 @@
         let summaries = [];
         let transactionSort = { key: 'transaction_date', direction: 'desc' };
         let holdingSort = { key: 'broker', direction: 'asc' };
+        let selectedHoldingTickers = new Set();
+        let holdingTickerSelectionInitialized = false;
+        let transactionTickerPortfolioId = null;
         let selectedTickers = new Set();
         let selectedRange = 'all';
         let percentageMode = false;
@@ -3128,12 +3207,22 @@
             });
         }
 
-        function renderTransactionData({ transactions, brokers, instruments }) {
+        function renderTransactionData({ transactions, brokers, instruments, prices }) {
             const brokerNames = new Map(brokers.map(broker => [String(broker.id), broker.name]));
             const instrumentDetails = new Map(instruments.map(instrument => [
                 instrument.ticker,
                 instrument.description || ''
             ]));
+            const instrumentTypes = new Map(instruments.map(instrument => [
+                instrument.ticker,
+                instrument.tipo || ''
+            ]));
+            const latestPrices = new Map();
+            (prices || []).forEach(price => {
+                if (!latestPrices.has(price.ticker) && Number.isFinite(Number(price.price))) {
+                    latestPrices.set(price.ticker, Number(price.price));
+                }
+            });
             const transactionRows = document.getElementById('transaction-rows');
             transactionRows.replaceChildren();
 
@@ -3149,10 +3238,8 @@
                 TRANSFER_IN: 'Trasferimento in entrata'
             };
             const typeFilter = document.getElementById('transaction-type-filter');
-            const tickerFilter = document.getElementById('transaction-ticker-filter');
             const brokerFilter = document.getElementById('transaction-broker-filter');
             const selectedType = typeFilter.value;
-            const selectedTicker = tickerFilter.value;
             const selectedBroker = brokerFilter.value;
             const populateFilter = (select, options, defaultLabel, selectedValue) => {
                 select.replaceChildren();
@@ -3176,11 +3263,6 @@
                 .map(type => [type, typeLabels[type] || type]);
             populateFilter(typeFilter, transactionTypes, 'Tutti i tipi', selectedType);
 
-            const tickers = [...new Set(transactions.map(transaction => transaction.ticker).filter(Boolean))]
-                .sort((left, right) => compareSortValues(left, right))
-                .map(ticker => [ticker, ticker]);
-            populateFilter(tickerFilter, tickers, 'Tutti i titoli', selectedTicker);
-
             const brokersById = new Map(brokers.map(broker => [String(broker.id), broker.name]));
             const transactionBrokers = [...new Set(
                 transactions.map(transaction => String(transaction.broker_id))
@@ -3198,10 +3280,25 @@
                 selectedBroker
             );
 
+            const availableHoldingTickers = [...new Set(
+                transactions.map(transaction => transaction.ticker).filter(Boolean)
+            )];
+            if (!holdingTickerSelectionInitialized) {
+                selectedHoldingTickers = new Set(availableHoldingTickers);
+                holdingTickerSelectionInitialized = true;
+            } else {
+                selectedHoldingTickers = new Set(
+                    [...selectedHoldingTickers].filter(ticker => availableHoldingTickers.includes(ticker))
+                );
+            }
+
             const filteredTransactions = transactions.filter(transaction =>
                 (!typeFilter.value || transaction.transaction_type === typeFilter.value)
-                && (!tickerFilter.value || transaction.ticker === tickerFilter.value)
                 && (!brokerFilter.value || String(transaction.broker_id) === brokerFilter.value)
+                && (!holdingTickerSelectionInitialized
+                    || (transaction.ticker
+                        ? selectedHoldingTickers.has(transaction.ticker)
+                        : document.getElementById('show-unassociated-transactions').checked))
             );
             const orderedTransactions = [...filteredTransactions].sort((left, right) => {
                 const getValue = transaction => {
@@ -3284,8 +3381,14 @@
                     }
                 }
 
+                if (
+                    !transaction.ticker
+                    || !['BUY', 'SELL', 'TRANSFER_IN', 'TRANSFER_OUT'].includes(transaction.transaction_type)
+                    || transaction.quantity === null
+                    || transaction.quantity === undefined
+                ) return;
                 const quantity = Number(transaction.quantity);
-                if (!transaction.ticker || !Number.isFinite(quantity)) return;
+                if (!Number.isFinite(quantity) || quantity <= 0) return;
                 const key = `${transaction.broker_id}:${transaction.ticker}`;
                 const holding = quantities.get(key) || {
                     brokerId: transaction.broker_id,
@@ -3303,8 +3406,22 @@
             const holdingRows = document.getElementById('holding-rows');
             holdingRows.replaceChildren();
             const holdings = [...quantities.values()]
-                .map(holding => ({ ...holding, quantity: Math.round(holding.quantity * 1e8) / 1e8 }))
-                .filter(holding => Math.abs(holding.quantity) >= 1e-8)
+                .map(holding => {
+                    const quantity = Math.round(holding.quantity * 1e8) / 1e8;
+                    const price = latestPrices.get(holding.ticker);
+                    const valueMultiplier = instrumentTypes.get(holding.ticker)?.trim().toLowerCase() === 'bond'
+                        ? 0.01
+                        : 1;
+                    return {
+                        ...holding,
+                        quantity,
+                        marketValue: Number.isFinite(price) ? price * quantity * valueMultiplier : null
+                    };
+                })
+                .filter(holding => document.getElementById('show-zero-holdings').checked
+                    || Math.abs(holding.quantity) >= 1e-8)
+                .filter(holding => !brokerFilter.value
+                    || String(holding.brokerId) === brokerFilter.value)
                 .sort((left, right) => {
                     const getValue = holding => holdingSort.key === 'broker'
                         ? brokerNames.get(String(holding.brokerId)) || ''
@@ -3318,15 +3435,36 @@
             if (holdings.length === 0) {
                 const row = document.createElement('tr');
                 const cell = createTableCell('Nessun titolo presente in base alle transazioni registrate.', 'table-empty');
-                cell.colSpan = 3;
+                cell.colSpan = 4;
                 row.appendChild(cell);
                 holdingRows.appendChild(row);
             } else {
                 holdings.forEach(holding => {
                     const row = document.createElement('tr');
+                    row.dataset.ticker = holding.ticker;
+                    row.tabIndex = 0;
+                    row.setAttribute('aria-label',
+                        `${selectedHoldingTickers.has(holding.ticker) ? 'Deseleziona' : 'Seleziona'} ${holding.ticker}`);
+                    if (selectedHoldingTickers.has(holding.ticker)) row.classList.add('is-selected');
+                    const toggleHolding = () => {
+                        if (selectedHoldingTickers.has(holding.ticker)) {
+                            selectedHoldingTickers.delete(holding.ticker);
+                        } else {
+                            selectedHoldingTickers.add(holding.ticker);
+                        }
+                        const cachedData = transactionDataCache.get(String(activePortfolioId));
+                        if (cachedData) renderTransactionData(cachedData);
+                    };
+                    row.addEventListener('click', toggleHolding);
+                    row.addEventListener('keydown', event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            toggleHolding();
+                        }
+                    });
                     const titleCell = document.createElement('td');
                     const tickerLabel = document.createElement('span');
-                    tickerLabel.className = 'transaction-ticker';
+                    tickerLabel.className = 'holdings-ticker-select';
                     tickerLabel.textContent = holding.ticker;
                     titleCell.appendChild(tickerLabel);
                     const description = instrumentDetails.get(holding.ticker);
@@ -3336,17 +3474,38 @@
                         descriptionLabel.textContent = description;
                         titleCell.appendChild(descriptionLabel);
                     }
+                    const price = latestPrices.get(holding.ticker);
+                    const valueMultiplier = instrumentTypes.get(holding.ticker)?.trim().toLowerCase() === 'bond'
+                        ? 0.01
+                        : 1;
+                    const marketValue = Number.isFinite(price)
+                        ? price * holding.quantity * valueMultiplier
+                        : null;
+                    holding.marketValue = marketValue;
                     row.append(
                         createTableCell(brokerNames.get(String(holding.brokerId)) || '—'),
                         titleCell,
-                        createTableCell(quantityFormat.format(holding.quantity), 'numeric-cell')
+                        createTableCell(quantityFormat.format(holding.quantity), 'numeric-cell'),
+                        createTableCell(Number.isFinite(marketValue)
+                            ? `${numberFormat.format(marketValue)} €`
+                            : '—', 'numeric-cell')
                     );
                     holdingRows.appendChild(row);
                 });
             }
+            const visibleTickerRows = [...holdingRows.querySelectorAll('tr[data-ticker]')];
+            const visibleTickers = [...new Set(visibleTickerRows.map(row => row.dataset.ticker))];
+            const selectAllButton = document.getElementById('holdings-select-all');
+            selectAllButton.disabled = visibleTickers.length === 0;
+            selectAllButton.textContent = visibleTickers.length > 0
+                && visibleTickers.every(ticker => selectedHoldingTickers.has(ticker))
+                ? 'Deseleziona tutti'
+                : 'Seleziona tutti';
             const cashRows = document.getElementById('cash-rows');
             cashRows.replaceChildren();
             const orderedCashBalances = [...cashBalances.entries()]
+                .filter(([brokerId]) => !brokerFilter.value
+                    || brokerId === brokerFilter.value)
                 .sort(([leftId], [rightId]) =>
                     (brokerNames.get(leftId) || '').localeCompare(brokerNames.get(rightId) || '', 'it')
                 );
@@ -3356,14 +3515,37 @@
                 row.append(
                     createTableCell(brokerNames.get(brokerId) || '—'),
                     createTableCell('Cash disponibile'),
+                    createTableCell('—', 'numeric-cell'),
                     createTableCell(`${numberFormat.format(balance)} €`, 'numeric-cell')
                 );
                 cashRows.appendChild(row);
             });
+
+            const totalRow = document.createElement('tr');
+            totalRow.className = 'holdings-total-row';
+            const totalLabel = document.createElement('th');
+            totalLabel.scope = 'row';
+            totalLabel.colSpan = 3;
+            totalLabel.textContent = 'Totale';
+            const totalValue = document.createElement('td');
+            totalValue.className = 'numeric-cell';
+            const holdingsTotal = holdings.reduce(
+                (total, holding) => total + (Number.isFinite(holding.marketValue) ? holding.marketValue : 0),
+                0
+            );
+            const cashTotal = orderedCashBalances.reduce((total, [, balance]) => total + balance, 0);
+            totalValue.textContent = `${numberFormat.format(holdingsTotal + cashTotal)} €`;
+            totalRow.append(totalLabel, totalValue);
+            cashRows.appendChild(totalRow);
         }
 
         async function loadPortfolioTransactions(portfolioId) {
             if (!portfolioId) return;
+            if (String(transactionTickerPortfolioId) !== String(portfolioId)) {
+                transactionTickerPortfolioId = String(portfolioId);
+                selectedHoldingTickers = new Set();
+                holdingTickerSelectionInitialized = false;
+            }
             const requestId = ++transactionRequestId;
             const cachedData = transactionDataCache.get(String(portfolioId));
             if (cachedData) {
@@ -3401,11 +3583,14 @@
             }
 
             const tickers = [...new Set(transactions.map(transaction => transaction.ticker).filter(Boolean))];
-            const [brokersResult, instrumentsResult] = await Promise.all([
+            const [brokersResult, instrumentsResult, pricesResult] = await Promise.all([
                 supabaseClient.from('brokers').select('id, name').order('name', { ascending: true }),
                 tickers.length
-                    ? supabaseClient.from('instruments').select('ticker, description').in('ticker', tickers)
-                    : Promise.resolve({ data: [], error: null })
+                    ? supabaseClient.from('instruments').select('ticker, description, tipo').in('ticker', tickers)
+                    : Promise.resolve({ data: [], error: null }),
+                tickers.length
+                    ? fetchPagedPrices(tickers)
+                    : Promise.resolve([])
             ]);
             if (requestId !== transactionRequestId) return;
             if (brokersResult.error) {
@@ -3422,7 +3607,8 @@
             const portfolioTransactions = {
                 transactions,
                 brokers: brokersResult.data,
-                instruments: instrumentsResult.data
+                instruments: instrumentsResult.data,
+                prices: pricesResult || []
             };
             transactionDataCache.set(String(portfolioId), portfolioTransactions);
             setTransactionsStatus('');
@@ -3740,13 +3926,28 @@
 
         [
             'transaction-type-filter',
-            'transaction-ticker-filter',
-            'transaction-broker-filter'
+            'transaction-broker-filter',
+            'show-zero-holdings',
+            'show-unassociated-transactions'
         ].forEach(id => {
             document.getElementById(id).addEventListener('change', () => {
                 const cachedData = transactionDataCache.get(String(activePortfolioId));
                 if (cachedData) renderTransactionData(cachedData);
             });
+        });
+        document.getElementById('holdings-select-all').addEventListener('click', () => {
+            const visibleTickers = [...new Set(
+                [...document.querySelectorAll('#holding-rows tr[data-ticker]')]
+                    .map(row => row.dataset.ticker)
+            )];
+            if (visibleTickers.length === 0) return;
+            const allSelected = visibleTickers.every(ticker => selectedHoldingTickers.has(ticker));
+            visibleTickers.forEach(ticker => {
+                if (allSelected) selectedHoldingTickers.delete(ticker);
+                else selectedHoldingTickers.add(ticker);
+            });
+            const cachedData = transactionDataCache.get(String(activePortfolioId));
+            if (cachedData) renderTransactionData(cachedData);
         });
 
         document.querySelectorAll('[data-holding-sort]').forEach(button => {
