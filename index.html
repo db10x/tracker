@@ -312,24 +312,26 @@
         .performance-grid.is-expanded { grid-template-columns: minmax(0, 1fr); }
         .performance-grid.is-expanded .performance-chart-panel { display: none; }
         .performance-grid.is-expanded .performance-panel { min-height: 0; }
-        .performance-toolbar {
+        .assets-toolbar.performance-toolbar {
             display: flex;
-            flex-direction: column;
-            align-items: stretch;
-            gap: 8px;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 17px 14px 7px;
         }
         .performance-toolbar-buttons {
             display: flex;
             justify-content: flex-end;
             gap: 8px;
-            width: 100%;
+            flex: 0 0 auto;
         }
         .performance-filter-controls {
             display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             align-items: end;
             gap: 7px;
-            width: 100%;
+            flex: 1 1 auto;
+            min-width: 190px;
         }
         .performance-filter { display: flex; flex-direction: column; gap: 3px; color: var(--faint); font-size: 9px; line-height: 1.1; }
         .performance-filter-controls select {
@@ -1313,9 +1315,11 @@
             .compact-filter { font-size: 8px; }
             .compact-filter select { width: 92px; max-width: 25vw; font-size: 9px; }
             .chart-wrap { min-height: 300px; padding: 8px 4px; }
-            .performance-filter-controls { width: 100%; }
+            .performance-filter-controls { width: 100%; min-width: 0; }
             .performance-filter { min-width: 0; }
             .performance-filter-controls select { max-width: none; padding-right: 3px; padding-left: 4px; font-size: 9px; }
+            .performance-toolbar { flex-wrap: wrap; }
+            .performance-toolbar-buttons { width: auto; }
         }
 
         @media (max-width: 700px) {
@@ -1642,17 +1646,7 @@
                 </section>
                 <section class="panel assets-panel performance-panel" aria-label="Posizioni ricostruite dalle transazioni">
                     <div class="assets-toolbar performance-toolbar">
-                        <div class="performance-toolbar-buttons">
-                            <button id="performance-select-visible" class="performance-select-all" type="button" disabled>Seleziona tutti</button>
-                            <button id="performance-toggle-expanded" class="expand-table-button" type="button"
-                                aria-controls="performance-grid" aria-pressed="false">Espandi tabella</button>
-                        </div>
                         <div class="performance-filter-controls" role="group" aria-label="Filtri della tabella andamento">
-                            <label class="performance-filter" for="performance-broker-filter">Intermediario
-                                <select id="performance-broker-filter" aria-label="Filtra per intermediario">
-                                    <option value="">Tutti gli intermediari</option>
-                                </select>
-                            </label>
                             <label class="performance-filter" for="performance-type-filter">Tipo
                                 <select id="performance-type-filter" aria-label="Filtra per tipo">
                                     <option value="">Tutti i tipi</option>
@@ -1663,6 +1657,11 @@
                                     <option value="">Tutti i comparti</option>
                                 </select>
                             </label>
+                        </div>
+                        <div class="performance-toolbar-buttons">
+                            <button id="performance-select-visible" class="performance-select-all" type="button" disabled>Seleziona tutti</button>
+                            <button id="performance-toggle-expanded" class="expand-table-button" type="button"
+                                aria-controls="performance-grid" aria-pressed="false">Espandi tabella</button>
                         </div>
                     </div>
                     <div class="performance-table-scroll">

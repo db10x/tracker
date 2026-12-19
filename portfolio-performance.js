@@ -27,7 +27,6 @@
 
         const byId = id => document.getElementById(id);
         const today = () => new Date().toISOString().slice(0, 10);
-        const brokerFilter = byId('performance-broker-filter');
         const typeFilter = byId('performance-type-filter');
         const compartmentFilter = byId('performance-compartment-filter');
         const tableRows = byId('performance-table-rows');
@@ -67,7 +66,7 @@
 
         function summarizeHeader() {
             if (!data) return;
-            const summaries = buildSummaries('');
+            const summaries = buildSummaries();
             const marketPositions = summaries.filter(summary => Number.isFinite(summary.marketValue));
             const marketValue = marketPositions.reduce((sum, summary) => sum + summary.marketValue, 0);
             byId('portfolio-market-value').textContent = marketPositions.length
@@ -114,15 +113,12 @@
             };
         }
 
-        function buildSummaries(selectedBrokerId, includeTir = false) {
+        function buildSummaries(includeTir = false) {
             if (!data) return [];
             const tickerSet = new Set(data.ledger.states.map(state => state.ticker));
             const instruments = new Map(data.instruments.map(instrument => [instrument.ticker, instrument]));
             return [...tickerSet].map(ticker => {
-                const states = data.ledger.states.filter(state =>
-                    state.ticker === ticker
-                    && (!selectedBrokerId || state.brokerId === selectedBrokerId)
-                );
+                const states = data.ledger.states.filter(state => state.ticker === ticker);
                 const totals = accounting.aggregateStates(states);
                 const { latest, previous } = getLatestPrices(ticker);
                 const price = latest ? Number(latest.price) : null;
@@ -196,7 +192,7 @@
         function fillInstrumentFilters() {
             const selectedType = typeFilter.value;
             const selectedCompartment = compartmentFilter.value;
-            const currentSummaries = buildSummaries(brokerFilter.value);
+            const currentSummaries = buildSummaries();
             const types = currentSummaries.map(summary => summary.tipo);
             const compartments = currentSummaries.map(summary => summary.comparto);
             const optionsFor = values => {
@@ -210,20 +206,6 @@
             };
             fillSelect(typeFilter, optionsFor(types), 'Tutti i tipi', selectedType);
             fillSelect(compartmentFilter, optionsFor(compartments), 'Tutti i comparti', selectedCompartment);
-        }
-
-        function populateBrokerFilter() {
-            const selectedBroker = brokerFilter.value;
-            const brokerNames = new Map(data.brokers.map(broker => [String(broker.id), broker.name]));
-            const ids = [...new Set(data.transactions.map(transaction => String(transaction.broker_id)))]
-                .filter(id => brokerNames.has(id))
-                .sort((left, right) => brokerNames.get(left).localeCompare(brokerNames.get(right), 'it'));
-            fillSelect(
-                brokerFilter,
-                ids.map(id => [id, brokerNames.get(id)]),
-                'Tutti gli intermediari',
-                selectedBroker
-            );
         }
 
         function matchesFilter(value, selectedValue) {
@@ -279,9 +261,8 @@
         function renderTable() {
             tableRows.replaceChildren();
             fillInstrumentFilters();
-            const brokerId = brokerFilter.value;
             const expanded = byId('performance-grid').classList.contains('is-expanded');
-            const summaries = buildSummaries(brokerId, expanded);
+            const summaries = buildSummaries(expanded);
             const filtered = summaries.filter(summary =>
                 matchesFilter(summary.tipo, typeFilter.value)
                 && matchesFilter(summary.comparto, compartmentFilter.value)
@@ -399,7 +380,7 @@
         }
 
         function chartSummaries() {
-            return buildSummaries(brokerFilter.value).filter(summary =>
+            return buildSummaries().filter(summary =>
                 selectedTickers.has(summary.ticker) && Number.isFinite(summary.price)
             );
         }
@@ -438,8 +419,7 @@
                 dates,
                 priceMaps,
                 instrumentTypes,
-                tickers: summaries.map(summary => summary.ticker),
-                brokerId: brokerFilter.value
+                tickers: summaries.map(summary => summary.ticker)
             });
             const yearEnd = new Date(Date.UTC(Number(todayDate.slice(0, 4)), 11, 31));
             const paddingDate = new Date(`${dates[dates.length - 1]}T00:00:00Z`);
@@ -1028,11 +1008,6 @@
             }
         }
 
-        function fillPortfolioSelects() {
-            populateBrokerFilter();
-            fillInstrumentFilters();
-        }
-
         async function fetchTransactions(portfolioId) {
             const transactions = [];
             const pageSize = 1000;
@@ -1061,16 +1036,6 @@
             return instruments;
         }
 
-        async function fetchBrokers(cachedTransactions) {
-            if (cachedTransactions) return cachedTransactions.brokers;
-            const { data: brokers, error } = await supabaseClient
-                .from('brokers')
-                .select('id, name')
-                .order('name', { ascending: true });
-            if (error) throw new Error('Impossibile caricare i nomi degli intermediari. Verifica i permessi SELECT e la policy RLS per brokers.');
-            return brokers;
-        }
-
         async function load(portfolioId, forceRefresh = false) {
             if (!portfolioId) return;
             const nextPortfolioId = String(portfolioId);
@@ -1084,11 +1049,10 @@
                 data = cachedData;
                 setStatus(tableStatus, '');
                 setStatus(chartStatus, '');
-                populateBrokerFilter();
                 selectedTickers.clear();
                 const storedSelection = selectionByPortfolio.get(activePortfolioId);
                 if (storedSelection) storedSelection.forEach(ticker => selectedTickers.add(ticker));
-                const initial = buildSummaries('');
+                const initial = buildSummaries();
                 if (!selectedTickers.size && initial.length && Number.isFinite(initial[0].price)) {
                     selectedTickers.add(initial[0].ticker);
                 }
@@ -1110,8 +1074,7 @@
                     : await fetchTransactions(portfolioId);
                 if (currentRequestId !== requestId) return;
                 const tickers = [...new Set(transactions.map(transaction => transaction.ticker).filter(Boolean))];
-                const [brokers, instruments, prices] = await Promise.all([
-                    fetchBrokers(cachedTransactions),
+                const [instruments, prices] = await Promise.all([
                     fetchInstruments(tickers),
                     tickers.length ? config.fetchPrices(tickers) : Promise.resolve([])
                 ]);
@@ -1131,8 +1094,6 @@
                 );
                 data = {
                     portfolioId: activePortfolioId,
-                    transactions,
-                    brokers,
                     instruments,
                     ledger,
                     pricesByTicker
@@ -1141,12 +1102,11 @@
                 selectedTickers.clear();
                 const storedSelection = selectionByPortfolio.get(activePortfolioId);
                 if (storedSelection) storedSelection.forEach(ticker => selectedTickers.add(ticker));
-                const initial = buildSummaries('');
+                const initial = buildSummaries();
                 if (!selectedTickers.size) {
                     const firstPriced = initial.find(summary => Number.isFinite(summary.price));
                     if (firstPriced) selectedTickers.add(firstPriced.ticker);
                 }
-                fillPortfolioSelects();
                 setStatus(tableStatus, '');
                 renderAll();
                 const warnings = [...new Set(ledger.warnings)];
@@ -1267,7 +1227,7 @@
             renderTable();
             if (!expanded) requestAnimationFrame(() => chart?.resize());
         });
-        [brokerFilter, typeFilter, compartmentFilter].forEach(select => {
+        [typeFilter, compartmentFilter].forEach(select => {
             select.addEventListener('change', () => renderAll());
         });
         document.querySelectorAll('[data-performance-sort]').forEach(button => {
