@@ -50,13 +50,16 @@ test('transfers move weighted acquisition cost and attributable cash flows', () 
     assert.deepEqual(warnings, []);
     assert.equal(source.quantity, 6);
     assert.equal(source.acquisitionCost, 63);
+    assert.equal(source.chartCost, 63);
     assert.equal(source.dividends, 6);
     assert.equal(destination.quantity, 3);
     assert.equal(destination.acquisitionCost, 42);
+    assert.equal(destination.chartCost, 27);
     assert.equal(destination.dividends, 4);
     assert.equal(destination.saleProceeds, 15);
     assert.equal(portfolio.quantity, 9);
     assert.equal(portfolio.acquisitionCost, 105);
+    assert.equal(source.chartCost + destination.chartCost, 90);
     assert.equal(portfolio.dividends, 10);
     assert.equal(portfolio.saleProceeds, 15);
 });
@@ -136,12 +139,15 @@ test('daily history snapshots reflect purchases, sales, and matched transfers', 
     assert.equal(stateAt('2024-01-03', 10).acquisitionCost, 175);
     assert.equal(stateAt('2024-01-05', 10).quantity, 10);
     assert.equal(stateAt('2024-01-05', 10).acquisitionCost, 175);
+    assert.equal(stateAt('2024-01-05', 10).chartCost, 95);
     assert.ok(Math.abs(stateAt('2024-01-06', 10).acquisitionCost - 116.6666666667) < 1e-8);
     assert.ok(Math.abs(stateAt('2024-01-07', 20).acquisitionCost - 58.3333333333) < 1e-8);
+    assert.ok(Math.abs(stateAt('2024-01-06', 10).chartCost - 47.5) < 1e-8);
+    assert.ok(Math.abs(stateAt('2024-01-07', 20).chartCost - 47.5) < 1e-8);
     assert.ok(Math.abs(
-        stateAt('2024-01-07', 10).acquisitionCost
-        + stateAt('2024-01-07', 20).acquisitionCost
-        - 175
+        stateAt('2024-01-07', 10).chartCost
+        + stateAt('2024-01-07', 20).chartCost
+        - 95
     ) < 1e-8);
 });
 
@@ -182,7 +188,7 @@ test('daily series uses holdings and acquisition cost for each date', () => {
     });
 
     assert.deepEqual(series.marketValues, [100, 110, 180, 195, 140]);
-    assert.deepEqual(series.acquisitionCosts, [100, 100, 175, 175, 175]);
+    assert.deepEqual(series.acquisitionCosts, [100, 100, 175, 175, 95]);
 });
 
 test('daily series moves holdings and acquisition cost across filtered brokers', () => {

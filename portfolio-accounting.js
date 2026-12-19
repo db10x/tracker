@@ -28,6 +28,7 @@
             quantity: 0,
             basis: 0,
             acquisitionCost: 0,
+            chartCost: 0,
             saleProceeds: 0,
             dividends: 0,
             cashFlows: [],
@@ -44,6 +45,7 @@
             ticker: state.ticker,
             quantity: state.quantity,
             acquisitionCost: state.acquisitionCost,
+            chartCost: state.chartCost,
             unknownBasis: state.unknownBasis
         }));
     }
@@ -144,6 +146,7 @@
         const fraction = Math.min(1, quantity / sourceQuantity);
         const basisMoved = source.basis * fraction;
         const acquisitionCostMoved = basisMoved;
+        const chartCostMoved = source.chartCost * fraction;
         const dividendFlowsMoved = transferActiveFlows(
             source,
             destination,
@@ -162,11 +165,13 @@
         source.quantity -= quantity;
         source.basis -= basisMoved;
         source.acquisitionCost -= acquisitionCostMoved;
+        source.chartCost -= chartCostMoved;
         source.dividends -= dividendFlowsMoved.reduce((total, flow) => total + flow.amount, 0);
 
         destination.quantity += quantity;
         destination.basis += basisMoved;
         destination.acquisitionCost += acquisitionCostMoved;
+        destination.chartCost += chartCostMoved;
         destination.dividends += dividendFlowsMoved.reduce((total, flow) => total + flow.amount, 0);
         destination.activeAcquisitions.push(...acquisitionFlowsMoved);
         destination.activeDividends.push(...dividendFlowsMoved);
@@ -175,6 +180,7 @@
         return {
             quantity,
             basis: basisMoved,
+            chartCost: chartCostMoved,
             acquisitionFlows: acquisitionFlowsMoved,
             dividendFlows: dividendFlowsMoved,
             unknownBasis: source.unknownBasis
@@ -238,6 +244,7 @@
                     state.quantity += quantity;
                     state.basis += cost;
                     state.acquisitionCost += cost;
+                    state.chartCost += cost;
                     state.activeAcquisitions.push({
                         flowId: flow.id,
                         date,
@@ -255,6 +262,7 @@
                     }
                     appendCashFlow(state, 'SELL', date, netCash).id = `flow-${nextFlowId++}`;
                     state.saleProceeds += netCash;
+                    state.chartCost -= netCash;
                     if (state.quantity + 1e-8 < quantity) {
                         state.unknownBasis = true;
                         state.warnings.push(`Vendita superiore alla quantità ricostruita per ${state.ticker}.`);
@@ -313,6 +321,7 @@
                         quantity: moved.quantity,
                         basis: moved.basis,
                         acquisitionCost: moved.basis,
+                        chartCost: moved.chartCost,
                         dividends: moved.dividendFlows.reduce((total, flow) => total + flow.amount, 0),
                         acquisitionFlows: moved.acquisitionFlows,
                         dividendFlows: moved.dividendFlows,
@@ -344,6 +353,7 @@
                 state.quantity += quantity;
                 state.basis += payload.state.basis;
                 state.acquisitionCost += payload.state.acquisitionCost;
+                state.chartCost += payload.state.chartCost;
                 state.dividends += payload.state.dividends;
                 payload.state.acquisitionFlows.forEach(activeFlow => {
                     const flow = appendCashFlow(state, 'BUY', activeFlow.date, activeFlow.amount);
@@ -371,6 +381,7 @@
                         ticker: payload.ticker,
                         quantity: payload.state.quantity,
                         acquisitionCost: payload.state.acquisitionCost,
+                        chartCost: payload.state.chartCost,
                         unknownBasis: payload.state.unknownBasis
                     }));
                 history.push({
@@ -429,11 +440,11 @@
                 ) return;
                 const holding = holdingsByTicker.get(state.ticker) || {
                     quantity: 0,
-                    acquisitionCost: 0,
+                    chartCost: 0,
                     unknownBasis: false
                 };
                 holding.quantity += state.quantity;
-                holding.acquisitionCost += state.acquisitionCost;
+                holding.chartCost += state.chartCost;
                 holding.unknownBasis ||= state.unknownBasis;
                 holdingsByTicker.set(state.ticker, holding);
             });
@@ -457,15 +468,15 @@
             });
             marketValues.push(completeMarketValue ? marketValue : null);
 
-            let acquisitionCost = 0;
+            let chartCost = 0;
             let knownBasis = true;
             tickers.forEach(ticker => {
                 const holding = holdingsByTicker.get(ticker);
                 if (!holding) return;
                 if (holding.unknownBasis) knownBasis = false;
-                acquisitionCost += holding.acquisitionCost;
+                chartCost += holding.chartCost;
             });
-            acquisitionCosts.push(knownBasis ? acquisitionCost : null);
+            acquisitionCosts.push(knownBasis ? chartCost : null);
         });
 
         return { marketValues, acquisitionCosts };

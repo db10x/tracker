@@ -23,6 +23,7 @@
         let purchasesVisible = true;
         let visibleRows = [];
         let markerLayout = [];
+        let tickerSelectionDateRange = null;
 
         const byId = id => document.getElementById(id);
         const today = () => new Date().toISOString().slice(0, 10);
@@ -383,8 +384,13 @@
         function toggleTicker(ticker) {
             if (selectedTickers.has(ticker)) selectedTickers.delete(ticker);
             else selectedTickers.add(ticker);
+            renderTickerSelection();
+        }
+
+        function renderTickerSelection() {
+            if (chart) tickerSelectionDateRange = getVisibleDateRange();
             updateTickerSelection();
-            renderChart();
+            renderChart(true);
         }
 
         function updateChartControls(enabled) {
@@ -398,7 +404,7 @@
             );
         }
 
-        function buildChartData(summaries) {
+        function buildChartData(summaries, earliestDate = null) {
             const todayDate = today();
             const priceMaps = new Map();
             const availableYears = new Set();
@@ -416,7 +422,10 @@
             if (!firstDate) return null;
 
             const dates = [];
-            const cursor = new Date(Date.UTC(Number(firstDate.slice(0, 4)), 0, 1));
+            const firstChartYear = earliestDate && earliestDate < firstDate
+                ? Number(earliestDate.slice(0, 4))
+                : Number(firstDate.slice(0, 4));
+            const cursor = new Date(Date.UTC(firstChartYear, 0, 1));
             const end = new Date(`${todayDate}T00:00:00Z`);
             while (cursor <= end) {
                 dates.push(cursor.toISOString().slice(0, 10));
@@ -641,6 +650,32 @@
             updateChartCaption();
         }
 
+        function getVisibleDateRange() {
+            if (!chart || !chart.data.labels.length) return null;
+            const lastIndex = chart.data.labels.length - 1;
+            const minIndex = Math.max(0, Math.min(lastIndex, Math.floor(chart.scales.x.min)));
+            const maxIndex = Math.max(0, Math.min(lastIndex, Math.ceil(chart.scales.x.max)));
+            return {
+                startDate: chart.data.labels[minIndex],
+                endDate: chart.data.labels[maxIndex]
+            };
+        }
+
+        function setChartDateRange(dateRange) {
+            if (!chart || !dateRange) return false;
+            const min = chart.data.labels.indexOf(dateRange.startDate);
+            const max = chart.data.labels.indexOf(dateRange.endDate);
+            if (min < 0 || max < min) return false;
+            chart.resetZoom('none');
+            chart.options.scales.x.min = min;
+            chart.options.scales.x.max = max;
+            updateChartDatasets({ min, max });
+            chart.update('none');
+            updateRangeButtons();
+            updateChartCaption();
+            return true;
+        }
+
         function hideMarkerTooltip() {
             const tooltip = byId('performance-tooltip');
             tooltip.hidden = true;
@@ -748,8 +783,12 @@
             };
         }
 
-        function renderChart() {
+        function renderChart(preserveSelectionRange = false) {
             hideMarkerTooltip();
+            const selectionDateRange = preserveSelectionRange
+                ? (chart ? getVisibleDateRange() : tickerSelectionDateRange)
+                : null;
+            if (!preserveSelectionRange) tickerSelectionDateRange = null;
             const selected = chartSummaries();
             const empty = byId('performance-chart-empty');
             empty.hidden = selected.length > 0;
@@ -760,10 +799,11 @@
                 byId('performance-chart-caption').replaceChildren();
                 updateChartControls(false);
                 updateRangeButtons();
+                tickerSelectionDateRange = selectionDateRange;
                 return;
             }
 
-            const chartData = buildChartData(selected);
+            const chartData = buildChartData(selected, selectionDateRange?.startDate);
             if (!chartData) {
                 chart?.destroy();
                 chart = null;
@@ -771,6 +811,7 @@
                 empty.hidden = false;
                 updateChartControls(false);
                 updateRangeButtons();
+                tickerSelectionDateRange = selectionDateRange;
                 return;
             }
             updateYearRangeButtons(chartData.years);
@@ -854,9 +895,14 @@
                 chart.performanceFirstPurchaseDate = firstPurchaseDate;
                 chart.performanceDividendEvents = dividendEvents;
                 updateChartControls(true);
-                const resetZoom = selectedRange !== 'all';
-                selectedRange = 'all';
-                setRange('all', resetZoom);
+                if (selectionDateRange && setChartDateRange(selectionDateRange)) {
+                    tickerSelectionDateRange = selectionDateRange;
+                } else {
+                    const resetZoom = selectedRange !== 'all';
+                    selectedRange = 'all';
+                    setRange('all', resetZoom);
+                    tickerSelectionDateRange = null;
+                }
                 setStatus(chartStatus, '');
                 return;
             }
@@ -961,9 +1007,14 @@
             chart.performanceFirstPurchaseDate = firstPurchaseDate;
             chart.performanceDividendEvents = dividendEvents;
             updateChartControls(true);
-            const resetZoom = selectedRange !== 'all';
-            selectedRange = 'all';
-            setRange('all', resetZoom);
+            if (selectionDateRange && setChartDateRange(selectionDateRange)) {
+                tickerSelectionDateRange = selectionDateRange;
+            } else {
+                const resetZoom = selectedRange !== 'all';
+                selectedRange = 'all';
+                setRange('all', resetZoom);
+                tickerSelectionDateRange = null;
+            }
             setStatus(chartStatus, '');
             updateChartCaption();
         }
@@ -1206,8 +1257,7 @@
                 if (select) selectedTickers.add(summary.ticker);
                 else selectedTickers.delete(summary.ticker);
             });
-            updateTickerSelection();
-            renderChart();
+            renderTickerSelection();
         });
         byId('performance-toggle-expanded').addEventListener('click', event => {
             const expanded = event.currentTarget.getAttribute('aria-pressed') !== 'true';
