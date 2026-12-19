@@ -400,7 +400,7 @@ Nella vista Andamento Portafoglio i ticker si selezionano cliccando il loro nome
 
 La modalità `P/L (€)` del grafico mostra il valore di mercato meno il costo d'acquisto su un'unica traccia. Per un intervallo limitato, o dopo zoom/pan, la traccia parte da zero rispetto al P/L della prima data visibile; il tooltip e l'indicatore mostrano gli importi in euro e l'indicatore del costo è nascosto. Nel riepilogo l'indicatore del costo d'acquisto precede quello del valore di mercato/P/L; in modalità normale segue l'indicatore delle cedole/dividendi netti incassati nell'intervallo visibile. Con `Total return` attivo, gli incassi vengono sommati cumulativamente alla traccia del valore di mercato o del P/L e l'indicatore delle cedole è nascosto.
 
-Per il grafico di Andamento Portafoglio, l'intervallo `Tutto` parte dal primo acquisto dei ticker selezionati e mostra fino a 10 giorni precedenti, se lo storico dei prezzi lo consente.
+Per il grafico di Andamento Portafoglio, con `Tutto` selezionato l'intervallo parte da 10 giorni prima del primo acquisto registrato nelle transazioni dei ticker selezionati; aggiungendo o rimuovendo ticker, l'inizio viene ricalcolato in base alla selezione. Negli altri intervalli la finestra visibile resta invariata.
 
 Ora recuperiamo le credenziali: premi il tasto Connect nel menu in alto. Nella finestra che si apre a destra seleziona Direct Connection string e come connection method Connection pooler e Type URI. Copia la connection string (sarà simile a postgresql://postgres.wbwwjwfhgvrwtoaitleh:[YOUR-PASSWORD]@aws-0-eu-west-1.pooler.supabase.com:6543/postgres). Conserva questa stringa, ti servirà tra poco.
 

@@ -369,9 +369,11 @@
         }
 
         function renderTickerSelection() {
-            if (chart) tickerSelectionDateRange = getVisibleDateRange();
+            const preserveRange = selectedRange !== 'all';
+            if (preserveRange && chart) tickerSelectionDateRange = getVisibleDateRange();
+            else if (!preserveRange) tickerSelectionDateRange = null;
             updateTickerSelection();
-            renderChart(true);
+            renderChart(preserveRange);
         }
 
         function updateChartControls(enabled) {
@@ -783,7 +785,23 @@
                 return;
             }
 
-            const chartData = buildChartData(selected, selectionDateRange?.startDate);
+            const firstPurchaseDate = selected
+                .flatMap(summary => summary.totals.cashFlows)
+                .filter(flow => flow.type === 'BUY' && flow.date <= today())
+                .reduce((firstDate, flow) =>
+                    !firstDate || flow.date < firstDate ? flow.date : firstDate,
+                null);
+            let firstPurchaseStartDate = null;
+            if (firstPurchaseDate) {
+                const startDate = new Date(`${firstPurchaseDate}T00:00:00Z`);
+                startDate.setUTCDate(startDate.getUTCDate() - 10);
+                firstPurchaseStartDate = startDate.toISOString().slice(0, 10);
+            }
+            const chartData = buildChartData(
+                selected,
+                selectionDateRange?.startDate
+                    || (selectedRange === 'all' ? firstPurchaseStartDate : null)
+            );
             if (!chartData) {
                 chart?.destroy();
                 chart = null;
@@ -827,11 +845,6 @@
                 markerEvents,
                 maxPurchaseAmount
             );
-            const firstPurchaseDate = chartData.cashFlows
-                .filter(flow => flow.type === 'BUY' && flow.date <= today())
-                .reduce((firstDate, flow) =>
-                    !firstDate || flow.date < firstDate ? flow.date : firstDate,
-                null);
             const textColor = config.isDarkTheme() ? '#cbd5e1' : '#475569';
             const costValues = chartData.acquisitionCosts;
             const datasets = [
