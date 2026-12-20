@@ -29,6 +29,9 @@
         const today = () => new Date().toISOString().slice(0, 10);
         const typeFilter = byId('performance-type-filter');
         const compartmentFilter = byId('performance-compartment-filter');
+        const typeHeaderFilter = byId('performance-type-header-filter');
+        const compartmentHeaderFilter = byId('performance-compartment-header-filter');
+        const loadingStatus = byId('performance-loading');
         const tableRows = byId('performance-table-rows');
         const chartStatus = byId('performance-chart-status');
         const tableStatus = byId('performance-status');
@@ -91,10 +94,14 @@
         }
 
         function compareValues(left, right) {
-            if (left === null || left === undefined || !Number.isFinite(left)) {
-                return right === null || right === undefined || !Number.isFinite(right) ? 0 : 1;
+            const leftMissing = left === null || left === undefined
+                || (typeof left === 'number' && !Number.isFinite(left));
+            const rightMissing = right === null || right === undefined
+                || (typeof right === 'number' && !Number.isFinite(right));
+            if (leftMissing) {
+                return rightMissing ? 0 : 1;
             }
-            if (right === null || right === undefined || !Number.isFinite(right)) return -1;
+            if (rightMissing) return -1;
             if (typeof left === 'number' && typeof right === 'number') return left - right;
             return String(left).localeCompare(String(right), 'it', { numeric: true, sensitivity: 'base' });
         }
@@ -204,8 +211,12 @@
                 }
                 return options;
             };
-            fillSelect(typeFilter, optionsFor(types), 'Tutti i tipi', selectedType);
-            fillSelect(compartmentFilter, optionsFor(compartments), 'Tutti i comparti', selectedCompartment);
+            [typeFilter, typeHeaderFilter].forEach(select =>
+                fillSelect(select, optionsFor(types), 'Tutti i tipi', selectedType)
+            );
+            [compartmentFilter, compartmentHeaderFilter].forEach(select =>
+                fillSelect(select, optionsFor(compartments), 'Tutti i comparti', selectedCompartment)
+            );
         }
 
         function matchesFilter(value, selectedValue) {
@@ -232,6 +243,11 @@
             return `${value > 0 ? '+' : ''}${numberFormat.format(value)}%`;
         }
 
+        function sumVisibleValues(summaries, key) {
+            if (summaries.some(summary => !Number.isFinite(summary[key]))) return null;
+            return summaries.reduce((total, summary) => total + summary[key], 0);
+        }
+
         function appendTickerCell(summary, color) {
             const cell = document.createElement('td');
             const wrapper = document.createElement('div');
@@ -251,6 +267,11 @@
             ticker.addEventListener('click', () => toggleTicker(summary.ticker));
             wrapper.append(dot, ticker);
             if (summary.description) ticker.title = summary.description;
+            const description = document.createElement('span');
+            description.className = 'asset-description performance-expanded-description';
+            description.textContent = summary.description || 'Descrizione non disponibile';
+            if (summary.description) description.title = summary.description;
+            wrapper.appendChild(description);
             const quantity = document.createElement('span');
             quantity.className = 'performance-quantity';
             quantity.textContent = `Quantità ${quantityFormat.format(summary.quantity)}`;
@@ -297,7 +318,7 @@
                         : 'Nessuna posizione attuale ricostruita dalle transazioni.',
                     'table-empty'
                 );
-                cell.colSpan = 10;
+                cell.colSpan = 11;
                 row.appendChild(cell);
                 tableRows.appendChild(row);
             } else {
@@ -320,10 +341,21 @@
                     const tir = createCell(formatPercent(summary.tir), 'numeric-cell performance-expanded-only');
                     if (Number.isFinite(summary.tir) && summary.tir > 0) tir.classList.add('variation-positive');
                     if (Number.isFinite(summary.tir) && summary.tir < 0) tir.classList.add('variation-negative');
+                    const price = document.createElement('td');
+                    price.className = 'performance-expanded-only performance-compartment-cell';
+                    const priceValue = document.createElement('span');
+                    priceValue.textContent = formatCurrency(summary.price);
+                    const priceDate = document.createElement('span');
+                    priceDate.className = 'performance-price-date';
+                    priceDate.textContent = summary.latestDate
+                        ? new Date(`${summary.latestDate}T00:00:00Z`).toLocaleDateString('it-IT', { timeZone: 'UTC' })
+                        : '—';
+                    price.append(priceValue, priceDate);
                     row.append(
                         appendTickerCell(summary, color),
                         createCell(summary.tipo || '—', 'performance-expanded-only performance-type-cell'),
                         createCell(summary.comparto || '—', 'performance-expanded-only performance-compartment-cell'),
+                        price,
                         createCell(formatCurrency(summary.acquisitionCost), 'numeric-cell performance-expanded-only'),
                         createCell(formatCurrency(summary.marketValue), 'numeric-cell'),
                         createCell(formatCurrency(summary.dividends, true), 'numeric-cell performance-expanded-only'),
@@ -335,7 +367,83 @@
                     tableRows.appendChild(row);
                 });
             }
+            renderTotals(filtered, expanded);
             updateSelectAllButton(sorted);
+        }
+
+        function renderTotals(summaries, expanded) {
+            const footer = byId('performance-table-totals');
+            footer.replaceChildren();
+
+            const acquisitionCost = sumVisibleValues(summaries, 'acquisitionCost');
+            const marketValue = sumVisibleValues(summaries, 'marketValue');
+            const dividends = sumVisibleValues(summaries, 'dividends');
+            const saleProceeds = sumVisibleValues(summaries, 'saleProceeds');
+            const totalPL = sumVisibleValues(summaries, 'totalPL');
+            const totalPLPercent = Number.isFinite(totalPL)
+                && Number.isFinite(acquisitionCost)
+                && acquisitionCost > 0
+                ? totalPL / acquisitionCost * 100
+                : null;
+            const totalTir = expanded && summaries.length
+                && summaries.every(summary =>
+                    !summary.totals.unknownBasis && Number.isFinite(summary.marketValue)
+                )
+                ? accounting.calculateXirr(
+                    summaries.flatMap(summary => summary.totals.cashFlows),
+                    marketValue,
+                    today()
+                )
+                : null;
+
+            const row = document.createElement('tr');
+            row.className = 'performance-totals-row';
+            const label = document.createElement('th');
+            label.scope = 'row';
+            label.textContent = 'Totale';
+            label.colSpan = expanded ? 4 : 1;
+            row.appendChild(label);
+
+            if (!expanded) {
+                for (let index = 0; index < 4; index += 1) {
+                    row.appendChild(createCell('', 'performance-expanded-only'));
+                }
+                row.append(
+                    createCell(formatCurrency(marketValue), 'numeric-cell'),
+                    createCell(formatCurrency(dividends, true), 'numeric-cell performance-expanded-only'),
+                    createCell(formatCurrency(saleProceeds, true), 'numeric-cell performance-expanded-only')
+                );
+            } else {
+                row.append(
+                    createCell(formatCurrency(acquisitionCost), 'numeric-cell'),
+                    createCell(formatCurrency(marketValue), 'numeric-cell'),
+                    createCell(formatCurrency(dividends, true), 'numeric-cell'),
+                    createCell(formatCurrency(saleProceeds, true), 'numeric-cell')
+                );
+            }
+
+            const totalPLCell = createCell(formatCurrency(totalPL, true), 'numeric-cell');
+            if (Number.isFinite(totalPL) && totalPL > 0) totalPLCell.classList.add('variation-positive');
+            if (Number.isFinite(totalPL) && totalPL < 0) totalPLCell.classList.add('variation-negative');
+            const totalPLPercentCell = createCell(formatPercent(totalPLPercent), 'numeric-cell');
+            if (Number.isFinite(totalPLPercent) && totalPLPercent > 0) totalPLPercentCell.classList.add('variation-positive');
+            if (Number.isFinite(totalPLPercent) && totalPLPercent < 0) totalPLPercentCell.classList.add('variation-negative');
+            row.append(totalPLCell, totalPLPercentCell);
+
+            if (expanded) {
+                const totalTirPercent = Number.isFinite(totalTir) ? totalTir * 100 : null;
+                const totalTirCell = createCell(
+                    formatPercent(totalTirPercent),
+                    'numeric-cell performance-expanded-only'
+                );
+                if (Number.isFinite(totalTirPercent) && totalTirPercent > 0) totalTirCell.classList.add('variation-positive');
+                if (Number.isFinite(totalTirPercent) && totalTirPercent < 0) totalTirCell.classList.add('variation-negative');
+                row.appendChild(totalTirCell);
+            } else {
+                row.appendChild(createCell('', 'numeric-cell performance-expanded-only'));
+            }
+
+            footer.appendChild(row);
         }
 
         function updateSelectAllButton(rows) {
@@ -1059,6 +1167,7 @@
             const currentRequestId = ++requestId;
             const cachedData = forceRefresh ? null : cache.get(activePortfolioId);
             if (cachedData) {
+                loadingStatus.hidden = true;
                 data = cachedData;
                 setStatus(tableStatus, '');
                 setStatus(chartStatus, '');
@@ -1077,9 +1186,11 @@
             byId('portfolio-market-value').textContent = '—';
             setHeaderMetric('portfolio-total-change', null);
             setHeaderMetric('portfolio-daily-change', null);
-            setStatus(tableStatus, 'Caricamento delle transazioni e dei prezzi…');
+            setStatus(tableStatus, '');
+            loadingStatus.hidden = false;
             setStatus(chartStatus, '');
             tableRows.replaceChildren();
+            byId('performance-table-totals').replaceChildren();
             const cachedTransactions = config.transactionCache.get(activePortfolioId) || null;
             try {
                 const transactions = cachedTransactions
@@ -1120,12 +1231,14 @@
                     const firstPriced = initial.find(summary => Number.isFinite(summary.price));
                     if (firstPriced) selectedTickers.add(firstPriced.ticker);
                 }
+                loadingStatus.hidden = true;
                 setStatus(tableStatus, '');
                 renderAll();
                 const warnings = [...new Set(ledger.warnings)];
                 if (warnings.length) setStatus(tableStatus, warnings.join(' '));
             } catch (error) {
                 if (currentRequestId !== requestId) return;
+                loadingStatus.hidden = true;
                 console.error('Errore durante il caricamento dell’andamento del portafoglio:', error);
                 setStatus(tableStatus, error.message || 'Impossibile caricare i dati del portafoglio.', true);
                 setStatus(chartStatus, '');
@@ -1133,7 +1246,7 @@
                 const row = document.createElement('tr');
                 const cell = document.createElement('td');
                 cell.className = 'table-empty';
-                cell.colSpan = 10;
+                cell.colSpan = 11;
                 cell.textContent = 'Dati non disponibili.';
                 row.appendChild(cell);
                 tableRows.appendChild(row);
@@ -1190,6 +1303,7 @@
         function deactivate() {
             active = false;
             requestId += 1;
+            loadingStatus.hidden = true;
         }
 
         function portfolioChanged(portfolioId) {
@@ -1237,11 +1351,24 @@
             event.currentTarget.setAttribute('aria-pressed', String(expanded));
             event.currentTarget.textContent = expanded ? 'Mostra grafico' : 'Espandi tabella';
             byId('performance-grid').classList.toggle('is-expanded', expanded);
+            const selectVisibleButton = byId('performance-select-visible');
+            const buttonContainer = expanded
+                ? byId('performance-ticker-header-actions')
+                : byId('performance-toolbar-buttons');
+            if (expanded) buttonContainer.appendChild(selectVisibleButton);
+            else buttonContainer.prepend(selectVisibleButton);
             renderTable();
             if (!expanded) requestAnimationFrame(() => chart?.resize());
         });
-        [typeFilter, compartmentFilter].forEach(select => {
-            select.addEventListener('change', () => renderAll());
+        [[typeFilter, typeHeaderFilter], [compartmentFilter, compartmentHeaderFilter]].forEach(filters => {
+            filters.forEach(select => {
+                select.addEventListener('change', () => {
+                    filters.forEach(filter => {
+                        filter.value = select.value;
+                    });
+                    renderAll();
+                });
+            });
         });
         document.querySelectorAll('[data-performance-sort]').forEach(button => {
             button.addEventListener('click', () => {

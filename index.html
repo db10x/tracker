@@ -346,6 +346,31 @@
             color: var(--text);
             font-size: 10px;
         }
+        .performance-column-filter {
+            display: flex;
+            min-width: 0;
+            flex-direction: column;
+            gap: 3px;
+            color: var(--faint);
+            font-size: 9px;
+            line-height: 1.1;
+            letter-spacing: .04em;
+        }
+        .performance-column-filter select {
+            width: 100%;
+            min-width: 90px;
+            min-height: 28px;
+            padding: 4px 5px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--surface);
+            color: var(--text);
+            font: inherit;
+            letter-spacing: normal;
+        }
+        .performance-grid.is-expanded .performance-filter-controls { display: none; }
+        .performance-grid.is-expanded .performance-column-filter { display: flex; }
+        .performance-column-filter { display: none; }
         .performance-select-all {
             min-height: 30px;
             padding: 0 9px;
@@ -356,6 +381,10 @@
             cursor: pointer;
             font-size: 10px;
             font-weight: 600;
+        }
+        .performance-grid.is-expanded .performance-select-all {
+            min-height: 28px;
+            font-size: 9px;
         }
         .performance-table-scroll { flex: 1; min-height: 0; overflow: auto; }
         .performance-table { width: 100%; border-collapse: collapse; font-size: 10px; }
@@ -374,8 +403,34 @@
         .performance-table .performance-expanded-only { display: none; }
         .performance-grid.is-expanded .performance-table { min-width: 1180px; }
         .performance-grid.is-expanded .performance-table .performance-expanded-only { display: table-cell; }
+        .performance-grid.is-expanded .performance-table .performance-expanded-description { display: inline; }
+        .performance-ticker-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            line-height: 1.1;
+        }
+        .performance-grid.is-expanded .performance-ticker-header {
+            min-width: 240px;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 3px;
+        }
+        .performance-grid.is-expanded .performance-toolbar {
+            justify-content: flex-end;
+        }
+        .performance-ticker-header-actions { display: flex; align-items: center; }
         .performance-table td.performance-type-cell,
         .performance-table td.performance-compartment-cell { color: var(--muted); font-size: 10px; }
+        .performance-price-date { display: block; margin-top: 3px; font-size: 9px; }
+        .performance-totals-row th,
+        .performance-totals-row td {
+            border-top: 2px solid var(--border);
+            border-bottom: 0;
+            background: var(--surface-raised);
+            font-weight: 700;
+        }
+        .performance-totals-row th { color: var(--text); }
         .performance-table tbody tr.performance-selectable-row {
             cursor: pointer;
             transition: background .16s ease;
@@ -385,7 +440,7 @@
         }
         .performance-table tbody tr.performance-selectable-row.is-selected { background: color-mix(in srgb, var(--asset-color, var(--accent)) 9%, transparent); }
         .performance-table tbody tr.is-selected td:first-child { border-left: 2px solid var(--asset-color, var(--accent)); }
-        .performance-ticker-cell { display: flex; align-items: center; gap: 7px; }
+        .performance-ticker-cell { min-width: 0; display: flex; align-items: center; gap: 7px; }
         .performance-ticker-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; }
         .performance-ticker-button {
             padding: 0;
@@ -395,6 +450,7 @@
             cursor: pointer;
             font: inherit;
         }
+        .performance-expanded-description { display: none; }
         .performance-quantity { display: block; margin: 3px 0 0 14px; color: var(--faint); font-family: "SFMono-Regular", Consolas, monospace; font-size: 9px; }
         .performance-sort {
             padding: 0;
@@ -405,11 +461,52 @@
             font: inherit;
             text-align: inherit;
         }
-        .performance-sort:hover { color: var(--accent); }
+        .performance-sort:hover,
+        .performance-sort[aria-sort="ascending"],
+        .performance-sort[aria-sort="descending"] { color: var(--accent); }
         .performance-sort-indicator { display: inline-block; min-width: 8px; margin-left: 2px; color: var(--accent); }
         .performance-status { margin: 8px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
         .performance-status.is-error { color: var(--negative); }
         .performance-status[hidden] { display: none; }
+        .performance-loading {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            display: grid;
+            place-items: center;
+            padding: 20px;
+            background: rgba(2, 6, 23, .42);
+            backdrop-filter: blur(2px);
+            pointer-events: none;
+        }
+        .performance-loading[hidden] { display: none; }
+        .performance-loading-card {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            max-width: min(100%, 380px);
+            padding: 20px 24px;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            background: var(--surface-raised);
+            box-shadow: 0 20px 56px rgba(0, 0, 0, .45);
+            color: var(--text);
+            font-size: 15px;
+            font-weight: 700;
+        }
+        .performance-loading-indicator {
+            width: 22px;
+            height: 22px;
+            flex: 0 0 auto;
+            border: 2px solid var(--border);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: performance-loading-spin .8s linear infinite;
+        }
+        @keyframes performance-loading-spin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) {
+            .performance-loading-indicator { animation: none; }
+        }
         #performance-chart { width: 100% !important; height: 100% !important; }
         .performance-cost-legend { display: inline-flex; align-items: center; gap: 5px; }
         .performance-cost-legend::before {
@@ -1602,6 +1699,12 @@
         </div>
         </section>
         <section id="portfolio-performance-page" class="page-view performance-page dashboard-page" data-page-view aria-label="Andamento del portafoglio" hidden>
+            <div id="performance-loading" class="performance-loading" role="status" aria-live="polite" hidden>
+                <div class="performance-loading-card">
+                    <span class="performance-loading-indicator" aria-hidden="true"></span>
+                    Caricamento dei dati del portafoglio…
+                </div>
+            </div>
             <div id="performance-grid" class="performance-grid">
                 <section id="performance-chart-panel" class="panel chart-panel performance-chart-panel" aria-label="Andamento del valore di mercato">
                     <div class="chart-toolbar">
@@ -1658,7 +1761,7 @@
                                 </select>
                             </label>
                         </div>
-                        <div class="performance-toolbar-buttons">
+                        <div id="performance-toolbar-buttons" class="performance-toolbar-buttons">
                             <button id="performance-select-visible" class="performance-select-all" type="button" disabled>Seleziona tutti</button>
                             <button id="performance-toggle-expanded" class="expand-table-button" type="button"
                                 aria-controls="performance-grid" aria-pressed="false">Espandi tabella</button>
@@ -1668,9 +1771,31 @@
                         <table class="performance-table">
                             <thead>
                                 <tr>
-                                    <th><button class="performance-sort" type="button" data-performance-sort="ticker">Ticker</button></th>
-                                    <th class="performance-expanded-only">Tipo</th>
-                                    <th class="performance-expanded-only">Comparto</th>
+                                    <th>
+                                        <div class="performance-ticker-header">
+                                            <button class="performance-sort" type="button" data-performance-sort="ticker">Titolo</button>
+                                            <div id="performance-ticker-header-actions" class="performance-ticker-header-actions"></div>
+                                        </div>
+                                    </th>
+                                    <th class="performance-expanded-only">
+                                        <label class="performance-column-filter" for="performance-type-header-filter">Tipo
+                                            <select id="performance-type-header-filter" aria-label="Filtra per tipo">
+                                                <option value="">Tutti i tipi</option>
+                                            </select>
+                                        </label>
+                                    </th>
+                                    <th class="performance-expanded-only">
+                                        <label class="performance-column-filter" for="performance-compartment-header-filter">Comparto
+                                            <select id="performance-compartment-header-filter" aria-label="Filtra per comparto">
+                                                <option value="">Tutti i comparti</option>
+                                            </select>
+                                        </label>
+                                    </th>
+                                    <th class="performance-expanded-only">
+                                        <button class="performance-sort" type="button" data-performance-sort="latestDate"
+                                            aria-sort="none" aria-label="Ordina per data dell'ultimo prezzo"
+                                            title="Ordina per data dell'ultimo prezzo">Prezzo</button>
+                                    </th>
                                     <th class="numeric-cell performance-expanded-only"><button class="performance-sort" type="button" data-performance-sort="acquisitionCost">Costo di Acquisto</button></th>
                                     <th class="numeric-cell"><button class="performance-sort" type="button" data-performance-sort="marketValue">Valore di mercato</button></th>
                                     <th class="numeric-cell performance-expanded-only"><button class="performance-sort" type="button" data-performance-sort="dividends">Cedole</button></th>
@@ -1681,8 +1806,9 @@
                                 </tr>
                             </thead>
                             <tbody id="performance-table-rows">
-                                <tr><td class="table-empty" colspan="10">Seleziona un portafoglio per ricostruire le posizioni.</td></tr>
+                                <tr><td class="table-empty" colspan="11">Seleziona un portafoglio per ricostruire le posizioni.</td></tr>
                             </tbody>
+                            <tfoot id="performance-table-totals"></tfoot>
                         </table>
                     </div>
                     <p id="performance-status" class="performance-status" role="status" aria-live="polite" hidden></p>
