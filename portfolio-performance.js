@@ -19,6 +19,7 @@
         let chart = null;
         let selectedRange = 'all';
         let pnlMode = false;
+        let priceMode = null;
         let totalReturnMode = false;
         let purchasesVisible = true;
         let visibleRows = [];
@@ -40,6 +41,8 @@
         const chartModeButtons = [
             byId('performance-mode-absolute'),
             byId('performance-mode-pnl'),
+            byId('performance-mode-price'),
+            byId('performance-mode-price-percent'),
             byId('performance-mode-total-return'),
             byId('performance-toggle-purchases')
         ];
@@ -567,6 +570,37 @@
             });
         }
 
+        function getTickerTotalReturnData(rawData, tickerDividends, dates) {
+            const dividendsByIndex = new Map();
+            tickerDividends.forEach(dividend => {
+                const index = dates.indexOf(dividend.date);
+                if (index >= 0) {
+                    dividendsByIndex.set(index, (dividendsByIndex.get(index) || 0) + dividend.amount);
+                }
+            });
+            const previousPrices = [];
+            let previousPrice = null;
+            rawData.forEach((price, index) => {
+                previousPrices[index] = previousPrice;
+                if (price !== null) previousPrice = price;
+            });
+            const totalReturnData = Array(rawData.length).fill(null);
+            let adjustmentFactor = 1;
+            for (let index = rawData.length - 1; index >= 0; index--) {
+                const price = rawData[index];
+                if (price !== null) totalReturnData[index] = price * adjustmentFactor;
+                const dividendAmount = dividendsByIndex.get(index);
+                if (dividendAmount === undefined) continue;
+                const priceBeforeDividend = previousPrices[index];
+                if (!Number.isFinite(priceBeforeDividend) || priceBeforeDividend <= 0) continue;
+                const factor = (priceBeforeDividend - dividendAmount) / priceBeforeDividend;
+                if (Number.isFinite(factor) && factor > 0 && factor <= 1) {
+                    adjustmentFactor *= factor;
+                }
+            }
+            return totalReturnData;
+        }
+
         function updateChartDatasets(range = null) {
             if (!chart) return;
             const min = Math.max(0, Math.ceil(range?.min ?? chart.scales.x.min ?? 0));
@@ -574,6 +608,36 @@
                 chart.data.labels.length - 1,
                 Math.floor(range?.max ?? chart.scales.x.max ?? chart.data.labels.length - 1)
             );
+            if (priceMode) {
+                chart.data.datasets.forEach(dataset => {
+                    const source = totalReturnMode ? dataset.totalReturnData : dataset.rawData;
+                    if (priceMode === 'price') {
+                        dataset.data = source;
+                        return;
+                    }
+                    let basePrice = null;
+                    for (let index = min; index >= 0; index--) {
+                        if (Number.isFinite(source[index])) {
+                            basePrice = source[index];
+                            break;
+                        }
+                    }
+                    if (!Number.isFinite(basePrice)) {
+                        for (let index = min + 1; index <= max; index++) {
+                            if (Number.isFinite(source[index])) {
+                                basePrice = source[index];
+                                break;
+                            }
+                        }
+                    }
+                    dataset.data = source.map(value =>
+                        Number.isFinite(value) && Number.isFinite(basePrice) && basePrice !== 0
+                            ? ((value - basePrice) / basePrice) * 100
+                            : null
+                    );
+                });
+                return;
+            }
             const market = chart.data.datasets[0];
             const cost = chart.data.datasets[1];
             const source = totalReturnMode ? market.totalReturnData : market.rawData;
@@ -611,6 +675,51 @@
             const caption = byId('performance-chart-caption');
             caption.replaceChildren();
             if (!chart) return;
+            if (priceMode) {
+                const first = Math.max(0, Math.ceil(chart.scales.x.min));
+                const last = Math.min(chart.data.labels.length - 1, Math.floor(chart.scales.x.max));
+                chart.data.datasets.forEach(dataset => {
+                    let firstValue = null;
+                    let lastValue = null;
+                    let visibleCount = 0;
+                    for (let index = first; index <= last; index++) {
+                        const value = dataset.data[index];
+                        if (Number.isFinite(value)) {
+                            visibleCount += 1;
+                            if (firstValue === null) firstValue = value;
+                            lastValue = value;
+                        }
+                    }
+                    const chip = document.createElement('span');
+                    chip.className = 'series-chip';
+                    const dot = document.createElement('span');
+                    dot.className = 'series-dot';
+                    dot.style.backgroundColor = dataset.borderColor;
+                    const label = document.createElement('span');
+                    label.textContent = dataset.label;
+                    const variation = document.createElement('span');
+                    variation.className = 'series-variation';
+                    let change = null;
+                    if (visibleCount >= 2 && firstValue !== null && lastValue !== null) {
+                        change = priceMode === 'price-percent'
+                            ? lastValue
+                            : ((lastValue - firstValue) / firstValue) * 100;
+                    }
+                    if (!Number.isFinite(change) || (priceMode === 'price' && firstValue === 0)) {
+                        variation.textContent = '—';
+                        variation.style.color = 'var(--muted)';
+                    } else {
+                        const sign = change >= 0 ? '+' : '';
+                        variation.textContent = `${sign}${numberFormat.format(change)}%`;
+                        variation.style.color = change > 0
+                            ? 'var(--positive)'
+                            : change < 0 ? 'var(--negative)' : 'var(--muted)';
+                    }
+                    chip.append(dot, label, variation);
+                    caption.appendChild(chip);
+                });
+                return;
+            }
             const marketDataset = chart.data.datasets[0];
             const marketLegend = document.createElement('span');
             marketLegend.className = 'series-chip';
@@ -696,9 +805,10 @@
 
         function setRange(range, resetZoom = true) {
             if (!chart) return;
-            const marketValues = chart.data.datasets[0].rawData;
-            const available = marketValues
-                .map((value, index) => Number.isFinite(value) ? index : -1)
+            const available = chart.data.labels
+                .map((_, index) => chart.data.datasets.some(dataset =>
+                    Number.isFinite(dataset.rawData[index])
+                ) ? index : -1)
                 .filter(index => index >= 0);
             if (!available.length) return;
             let max = Math.max(...available);
@@ -710,7 +820,7 @@
                 if (startIndex < 0 || endIndex < 0) return;
                 min = startIndex;
                 max = endIndex;
-            } else if (range === 'all' && chart.performanceFirstPurchaseDate) {
+            } else if (range === 'all' && !priceMode && chart.performanceFirstPurchaseDate) {
                 const startDate = new Date(`${chart.performanceFirstPurchaseDate}T00:00:00Z`);
                 startDate.setUTCDate(startDate.getUTCDate() - 10);
                 const startLabel = startDate.toISOString().slice(0, 10);
@@ -832,7 +942,13 @@
                             ctx.textBaseline = 'middle';
                             ctx.fillText('D', x, y);
                         } else {
-                            const value = marketValues[marker.dateIndex];
+                            let value = marketValues[marker.dateIndex];
+                            if (priceMode) {
+                                const tickerDataset = chartObject.data.datasets.find(dataset =>
+                                    dataset.label === marker.ticker
+                                );
+                                value = tickerDataset?.data[marker.dateIndex];
+                            }
                             if (!Number.isFinite(value)) return;
                             radius = Math.max(
                                 3,
@@ -908,7 +1024,7 @@
             const chartData = buildChartData(
                 selected,
                 selectionDateRange?.startDate
-                    || (selectedRange === 'all' ? firstPurchaseStartDate : null)
+                    || (selectedRange === 'all' && !priceMode ? firstPurchaseStartDate : null)
             );
             if (!chartData) {
                 chart?.destroy();
@@ -925,19 +1041,42 @@
             const latestByTicker = new Map(selected.map(summary => [summary.ticker, summary]));
             const tickerColors = getTickerColors();
             const dateIndexes = new Map(chartData.dates.map((date, index) => [date, index]));
-            const dividendEvents = chartData.cashFlows
+            let dividendEvents = chartData.cashFlows
                 .filter(flow => flow.type === 'DIVIDEND' && flow.date <= today())
                 .map(flow => ({
                     ...flow,
                     dateIndex: dateIndexes.get(flow.date),
                     amount: Number(flow.amount)
                 }));
-            const markerEvents = chartData.cashFlows
-                .filter(flow => (flow.type === 'DIVIDEND' || flow.type === 'BUY') && dateIndexes.has(flow.date))
+            if (priceMode) {
+                dividendEvents = [];
+                selected.forEach(summary => {
+                    (data.dividendsByTicker.get(summary.ticker) || []).forEach(dividend => {
+                        if (dividend.date <= today() && dateIndexes.has(dividend.date)) {
+                            dividendEvents.push({
+                                type: 'DIVIDEND',
+                                ticker: summary.ticker,
+                                date: dividend.date,
+                                dateIndex: dateIndexes.get(dividend.date),
+                                amount: dividend.amount
+                            });
+                        }
+                    });
+                });
+            }
+            const markerEvents = [
+                ...dividendEvents,
+                ...chartData.cashFlows
+                    .filter(flow => flow.type === 'BUY' && dateIndexes.has(flow.date))
+                    .map(flow => ({
+                        ...flow,
+                        dateIndex: dateIndexes.get(flow.date),
+                        amount: Number(flow.amount)
+                    }))
+            ]
                 .map(flow => ({
                     ...flow,
                     ticker: flow.ticker,
-                    dateIndex: dateIndexes.get(flow.date),
                     color: tickerColors.get(flow.ticker),
                     amount: Number(flow.amount)
                 }));
@@ -955,38 +1094,76 @@
             );
             const textColor = config.isDarkTheme() ? '#cbd5e1' : '#475569';
             const costValues = chartData.acquisitionCosts;
-            const datasets = [
-                {
-                    label: 'Valore di mercato',
-                    data: chartData.marketValues,
-                    rawData: chartData.marketValues,
-                    totalReturnData: returnValues,
-                    borderColor: '#38bdf8',
-                    backgroundColor: '#38bdf8',
-                    borderWidth: 1.7,
-                    pointRadius: 0,
-                    pointHitRadius: 9,
-                    pointHoverRadius: 3,
-                    spanGaps: false,
-                    tension: .18
-                },
-                {
-                    label: 'Costo di acquisto',
-                    data: costValues,
-                    rawData: costValues,
-                    totalReturnData: costValues,
-                    borderColor: config.isDarkTheme() ? '#94a3b8' : '#64748b',
-                    backgroundColor: 'transparent',
-                    borderWidth: 1.3,
-                    borderDash: [6, 4],
-                    pointRadius: 0,
-                    pointHitRadius: 0,
-                    spanGaps: false,
-                    tension: 0,
-                    stepped: 'after'
-                }
-            ];
+            let datasets;
+            if (priceMode) {
+                const tickerColors = getTickerColors();
+                datasets = selected.map(summary => {
+                    const pricesByDate = new Map(
+                        getPriceHistory(summary.ticker)
+                            .filter(record => record.date <= today())
+                            .map(record => [record.date, Number(record.price)])
+                    );
+                    const rawData = chartData.dates.map(date =>
+                        pricesByDate.has(date) ? pricesByDate.get(date) : null
+                    );
+                    const totalReturnData = getTickerTotalReturnData(
+                        rawData,
+                        (data.dividendsByTicker.get(summary.ticker) || []),
+                        chartData.dates
+                    );
+                    return {
+                        label: summary.ticker,
+                        data: rawData,
+                        rawData,
+                        totalReturnData,
+                        borderColor: tickerColors.get(summary.ticker),
+                        backgroundColor: tickerColors.get(summary.ticker),
+                        borderWidth: 1.25,
+                        pointRadius: 0,
+                        pointHitRadius: 10,
+                        pointHoverRadius: 4,
+                        spanGaps: true,
+                        tension: .18
+                    };
+                });
+            } else {
+                datasets = [
+                    {
+                        label: 'Valore di mercato',
+                        data: chartData.marketValues,
+                        rawData: chartData.marketValues,
+                        totalReturnData: returnValues,
+                        borderColor: '#38bdf8',
+                        backgroundColor: '#38bdf8',
+                        borderWidth: 1.7,
+                        pointRadius: 0,
+                        pointHitRadius: 9,
+                        pointHoverRadius: 3,
+                        spanGaps: false,
+                        tension: .18
+                    },
+                    {
+                        label: 'Costo di acquisto',
+                        data: costValues,
+                        rawData: costValues,
+                        totalReturnData: costValues,
+                        borderColor: config.isDarkTheme() ? '#94a3b8' : '#64748b',
+                        backgroundColor: 'transparent',
+                        borderWidth: 1.3,
+                        borderDash: [6, 4],
+                        pointRadius: 0,
+                        pointHitRadius: 0,
+                        spanGaps: false,
+                        tension: 0,
+                        stepped: 'after'
+                    }
+                ];
+            }
             if (chart) {
+                if (priceMode || chart.performancePriceMode) {
+                    chart.destroy();
+                    chart = null;
+                } else {
                 chart.data.labels = chartData.dates;
                 const [marketDataset, costDataset] = chart.data.datasets;
                 marketDataset.rawData = chartData.marketValues;
@@ -1006,6 +1183,7 @@
                 }
                 setStatus(chartStatus, '');
                 return;
+                }
             }
             chart = new Chart(byId('performance-chart'), {
                 type: 'line',
@@ -1021,6 +1199,9 @@
                             backgroundColor: config.isDarkTheme() ? '#0b1220' : '#fff',
                             titleColor: textColor,
                             bodyColor: textColor,
+                            itemSort: priceMode
+                                ? (left, right) => Number(right.parsed.y) - Number(left.parsed.y)
+                                : undefined,
                             titleFont: { family: '"SFMono-Regular", Consolas, monospace', size: 9 },
                             bodyFont: { family: '"SFMono-Regular", Consolas, monospace', size: 9 },
                             usePointStyle: true,
@@ -1036,7 +1217,7 @@
                                     const tooltipItems = dataPoints?.length ? dataPoints : [context];
                                     const labels = tooltipItems.map(item => String(item.dataset.label));
                                     const values = tooltipItems.map(item =>
-                                        `${numberFormat.format(item.parsed.y)} €`);
+                                        `${numberFormat.format(item.parsed.y)}${priceMode === 'price-percent' ? '%' : priceMode ? ' €' : ' €'}`);
                                     const labelWidth = Math.max(...labels.map(label => label.length));
                                     const valueWidth = Math.max(...values.map(value => value.length));
                                     const itemIndex = tooltipItems.findIndex(item =>
@@ -1097,7 +1278,9 @@
                             ticks: {
                                 color: textColor,
                                 font: { family: '"SFMono-Regular", Consolas, monospace', size: 9 },
-                                callback: value => `${Number(value).toLocaleString('it-IT', { maximumFractionDigits: 2 })} €`
+                                callback: value => priceMode === 'price-percent'
+                                    ? `${Number(value).toLocaleString('it-IT', { maximumFractionDigits: 1 })}%`
+                                    : `${Number(value).toLocaleString('it-IT', { maximumFractionDigits: 2 })} €`
                             }
                         }
                     }
@@ -1107,6 +1290,7 @@
             chart.performanceMarkerPlugin = markerPlugin;
             chart.performanceFirstPurchaseDate = firstPurchaseDate;
             chart.performanceDividendEvents = dividendEvents;
+            chart.performancePriceMode = Boolean(priceMode);
             updateChartControls(true);
             if (selectionDateRange && setChartDateRange(selectionDateRange)) {
                 tickerSelectionDateRange = selectionDateRange;
@@ -1157,6 +1341,25 @@
             return instruments;
         }
 
+        async function fetchDividends(tickers) {
+            if (!tickers.length) return [];
+            const dividends = [];
+            const pageSize = 1000;
+            for (let page = 0; ; page += 1) {
+                const from = page * pageSize;
+                const { data: rows, error } = await supabaseClient
+                    .from('dividends')
+                    .select('date, ticker, amount')
+                    .in('ticker', tickers)
+                    .order('date', { ascending: false })
+                    .order('ticker', { ascending: true })
+                    .range(from, from + pageSize - 1);
+                if (error) throw new Error('Impossibile caricare i dividendi dal registro storico.');
+                dividends.push(...rows);
+                if (rows.length < pageSize) return dividends;
+            }
+        }
+
         async function load(portfolioId, forceRefresh = false) {
             if (!portfolioId) return;
             const nextPortfolioId = String(portfolioId);
@@ -1198,9 +1401,10 @@
                     : await fetchTransactions(portfolioId);
                 if (currentRequestId !== requestId) return;
                 const tickers = [...new Set(transactions.map(transaction => transaction.ticker).filter(Boolean))];
-                const [instruments, prices] = await Promise.all([
+                const [instruments, prices, dividends] = await Promise.all([
                     fetchInstruments(tickers),
-                    tickers.length ? config.fetchPrices(tickers) : Promise.resolve([])
+                    tickers.length ? config.fetchPrices(tickers) : Promise.resolve([]),
+                    fetchDividends(tickers)
                 ]);
                 if (currentRequestId !== requestId) return;
                 if (prices === null) throw new Error('Impossibile caricare lo storico dei prezzi per l’andamento del portafoglio.');
@@ -1216,11 +1420,20 @@
                 pricesByTicker.forEach(records =>
                     records.sort((left, right) => left.date.localeCompare(right.date))
                 );
+                const dividendsByTicker = new Map();
+                dividends.forEach(dividend => {
+                    if (!dividendsByTicker.has(dividend.ticker)) dividendsByTicker.set(dividend.ticker, []);
+                    dividendsByTicker.get(dividend.ticker).push({
+                        date: dividend.date,
+                        amount: Number(dividend.amount)
+                    });
+                });
                 data = {
                     portfolioId: activePortfolioId,
                     instruments,
                     ledger,
-                    pricesByTicker
+                    pricesByTicker,
+                    dividendsByTicker
                 };
                 cache.set(activePortfolioId, data);
                 selectedTickers.clear();
@@ -1261,12 +1474,39 @@
 
         function setPLMode(enabled) {
             pnlMode = enabled;
+            priceMode = null;
             byId('performance-mode-absolute').setAttribute('aria-pressed', String(!enabled));
             byId('performance-mode-pnl').setAttribute('aria-pressed', String(enabled));
+            byId('performance-mode-price').setAttribute('aria-pressed', 'false');
+            byId('performance-mode-price-percent').setAttribute('aria-pressed', 'false');
+            if (chart && chart.performancePriceMode) {
+                tickerSelectionDateRange = selectedRange === 'all'
+                    ? null
+                    : getVisibleDateRange();
+                chart.destroy();
+                chart = null;
+                renderChart(true);
+                return;
+            }
             if (!chart) return;
             updateChartDatasets();
             chart.update('none');
             updateChartCaption();
+        }
+
+        function setPriceMode(mode) {
+            pnlMode = false;
+            priceMode = mode;
+            byId('performance-mode-absolute').setAttribute('aria-pressed', 'false');
+            byId('performance-mode-pnl').setAttribute('aria-pressed', 'false');
+            byId('performance-mode-price').setAttribute('aria-pressed', String(mode === 'price'));
+            byId('performance-mode-price-percent').setAttribute('aria-pressed', String(mode === 'price-percent'));
+            tickerSelectionDateRange = selectedRange === 'all'
+                ? null
+                : getVisibleDateRange();
+            chart?.destroy();
+            chart = null;
+            renderChart(true);
         }
 
         function toggleTotalReturn() {
@@ -1282,7 +1522,9 @@
             if (!chart) return;
             const dark = config.isDarkTheme();
             const textColor = dark ? '#cbd5e1' : '#475569';
-            chart.data.datasets[1].borderColor = dark ? '#94a3b8' : '#64748b';
+            if (!priceMode && chart.data.datasets[1]) {
+                chart.data.datasets[1].borderColor = dark ? '#94a3b8' : '#64748b';
+            }
             chart.options.plugins.tooltip.backgroundColor = dark ? '#0b1220' : '#fff';
             chart.options.plugins.tooltip.titleColor = textColor;
             chart.options.plugins.tooltip.bodyColor = textColor;
@@ -1327,6 +1569,8 @@
         });
         byId('performance-mode-absolute').addEventListener('click', () => setPLMode(false));
         byId('performance-mode-pnl').addEventListener('click', () => setPLMode(true));
+        byId('performance-mode-price').addEventListener('click', () => setPriceMode('price'));
+        byId('performance-mode-price-percent').addEventListener('click', () => setPriceMode('price-percent'));
         byId('performance-mode-total-return').addEventListener('click', toggleTotalReturn);
         byId('performance-toggle-purchases').addEventListener('click', event => {
             purchasesVisible = !purchasesVisible;
